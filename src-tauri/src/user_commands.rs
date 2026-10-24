@@ -5,7 +5,6 @@ use newt_engine::shell::ShellFlavor;
 use crate::GlobalContext;
 use crate::common::Error;
 use crate::main_window::MainWindowContext;
-use crate::main_window::OperationStatus;
 use crate::main_window::PaneHandle;
 
 #[cfg(unix)]
@@ -499,29 +498,8 @@ async fn execute_rendered(
     } else {
         let id = ctx.next_operation_id()?;
 
-        {
-            let mut ops = ctx.operations().state.write();
-            ops.insert(
-                id,
-                crate::main_window::OperationState {
-                    id,
-                    kind: "command".to_string(),
-                    description: title.to_string(),
-                    total_bytes: None,
-                    total_items: None,
-                    bytes_done: 0,
-                    items_done: 0,
-                    current_item: String::new(),
-                    status: OperationStatus::Scanning,
-                    error: None,
-                    issue: None,
-                    backgrounded: false,
-                    silent: mode.silent,
-                    scanning_items: None,
-                    scanning_bytes: None,
-                },
-            );
-        }
+        ctx.operations()
+            .insert(id, "command".to_string(), title.to_string(), mode.silent);
         ctx.publish()?;
 
         // A command may change anything; what shows is the panes' folders.

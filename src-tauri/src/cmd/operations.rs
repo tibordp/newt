@@ -10,8 +10,8 @@ use crate::GlobalContext;
 use crate::associations::Content;
 use crate::common::{Error, RawArgs, RawBytes};
 use crate::main_window::{
-    DeleteConfirmMode, MainWindowContext, ModalContext, ModalData, ModalDataKind, OperationState,
-    OperationStatus, Outcome, PaneHandle,
+    DeleteConfirmMode, MainWindowContext, ModalContext, ModalData, ModalDataKind, OperationStatus,
+    Outcome, PaneHandle,
 };
 
 /// A name typed into a dialog, refused if joining it would leave the
@@ -475,30 +475,7 @@ pub async fn start_operation_with_end_hook(
         ),
     };
 
-    // Insert initial operation state
-    {
-        let mut ops = ctx.operations().state.write();
-        ops.insert(
-            id,
-            OperationState {
-                id,
-                kind,
-                description,
-                total_bytes: None,
-                total_items: None,
-                bytes_done: 0,
-                items_done: 0,
-                current_item: String::new(),
-                status: OperationStatus::Scanning,
-                error: None,
-                issue: None,
-                backgrounded: false,
-                silent: false,
-                scanning_items: None,
-                scanning_bytes: None,
-            },
-        );
-    }
+    ctx.operations().insert(id, kind, description, false);
     ctx.publish()?;
 
     if let Some(hook) = on_end {
@@ -606,10 +583,9 @@ pub fn foreground_operation(
     Ok(())
 }
 
-/// Show the next operation in foreground, cycling by op id. If an op is
-/// currently foregrounded, send it to the background first and surface the
-/// next one (wrapping). If none is foregrounded, surface the oldest
-/// backgrounded op. No-op when no operations exist.
+/// Show the next operation in the operations bar's order, wrapping: the
+/// one after the operation in front, which goes back to the background, or
+/// with none in front, the bar's first.
 #[tauri::command]
 #[specta::specta]
 pub fn cmd_show_next_operation(
@@ -618,38 +594,57 @@ pub fn cmd_show_next_operation(
 ) -> Result<(), Error> {
     {
         let mut ops = ctx.operations().state.write();
-        let mut ids: Vec<OperationId> = ops.keys().copied().collect();
-        if ids.is_empty() {
+        let mut order: Vec<_> = ops
+            .values()
+            .filter(|op| !op.silent)
+            .map(|op| (op.position, op.id))
+            .collect();
+        order.sort();
+        let order: Vec<OperationId> = order.into_iter().map(|(_, id)| id).collect();
+        let Some(&first) = order.first() else {
             return Ok(());
-        }
-        ids.sort();
-
-        let current_foreground = ids
-            .iter()
-            .copied()
-            .find(|id| ops.get(id).is_some_and(|op| !op.backgrounded));
-
-        let next_id = match current_foreground {
-            Some(current) => {
-                let idx = ids.iter().position(|&id| id == current).unwrap();
-                ids[(idx + 1) % ids.len()]
-            }
-            None => ids[0],
         };
 
-        if Some(next_id) == current_foreground {
-            return Ok(()); // single op; nothing to cycle to
+        let current = ops
+            .values()
+            .filter(|op| !op.backgrounded && !op.silent)
+            .map(|op| op.id)
+            .min();
+        let next = match current {
+            Some(current) => {
+                let idx = order.iter().position(|&id| id == current).unwrap();
+                order[(idx + 1) % order.len()]
+            }
+            None => first,
+        };
+        if Some(next) == current {
+            return Ok(());
         }
 
-        if let Some(current) = current_foreground
-            && let Some(op) = ops.get_mut(&current)
-        {
+        if let Some(op) = current.and_then(|id| ops.get_mut(&id)) {
             op.backgrounded = true;
         }
-        if let Some(op) = ops.get_mut(&next_id) {
+        if let Some(op) = ops.get_mut(&next) {
             op.backgrounded = false;
         }
     }
+    ctx.publish()?;
+    Ok(())
+}
+
+/// Remove every operation that has completed, failed or been cancelled.
+#[tauri::command]
+#[specta::specta]
+pub fn cmd_dismiss_finished_operations(
+    ctx: MainWindowContext,
+    _pane_handle: PaneHandle,
+) -> Result<(), Error> {
+    ctx.operations().state.write().retain(|_, op| {
+        !matches!(
+            op.status,
+            OperationStatus::Completed | OperationStatus::Failed | OperationStatus::Cancelled
+        )
+    });
     ctx.publish()?;
     Ok(())
 }

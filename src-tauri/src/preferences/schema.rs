@@ -418,7 +418,7 @@ pub struct BehaviorPreferences {
     /// Keep terminal tab open after the shell process exits.
     #[schemars(title = "Keep Terminal Open After Exit")]
     pub keep_terminal_open: bool,
-    /// Keep completed/cancelled operations visible in the operations panel.
+    /// Keep completed/cancelled operations visible in the operations bar.
     #[schemars(title = "Keep Finished Operations")]
     pub keep_finished_operations: bool,
     /// Show a system notification when an operation stops to ask something

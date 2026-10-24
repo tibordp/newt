@@ -313,6 +313,7 @@ export function operation(
     error: null,
     issue: null,
     backgrounded: false,
+    position: fields.id,
     silent: false,
     scanning_items: null,
     scanning_bytes: null,

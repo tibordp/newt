@@ -30,3 +30,27 @@ export function actionLabel(action: IssueAction, kind: IssueKind): string {
   if (action === "overwrite" && kind === "FolderExists") return "Replace";
   return ACTION_LABELS[action] ?? action;
 }
+
+/// The letter that answers with `action` in the progress dialog. Unique
+/// within any one issue's answers: Replace is a folder's Overwrite, and
+/// Retry is never offered beside it.
+export function actionKey(action: IssueAction, kind: IssueKind): string {
+  switch (action) {
+    case "skip":
+      return "s";
+    case "overwrite":
+      return kind === "FolderExists" ? "r" : "o";
+    case "merge":
+      return "m";
+    case "overwrite_if_newer":
+      return "n";
+    case "overwrite_if_size_differs":
+      return "z";
+    case "overwrite_if_size_or_date_differs":
+      return "t";
+    case "retry":
+      return "r";
+    case "delete_permanently":
+      return "d";
+  }
+}

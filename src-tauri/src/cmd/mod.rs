@@ -449,6 +449,7 @@ pub fn create_specta_builder() -> Builder<Wry> {
             operations::cmd_delete_selected,
             operations::cmd_delete_permanent,
             operations::cmd_show_next_operation,
+            operations::cmd_dismiss_finished_operations,
             dialog::cmd_debug,
             operations::cmd_debug_run_test_operation,
             dialog::cmd_connection_log,

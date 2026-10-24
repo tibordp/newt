@@ -2107,14 +2107,24 @@ async cmdDeletePermanent(paneHandle: PaneHandle) : Promise<Result<null, string>>
 }
 },
 /**
- * Show the next operation in foreground, cycling by op id. If an op is
- * currently foregrounded, send it to the background first and surface the
- * next one (wrapping). If none is foregrounded, surface the oldest
- * backgrounded op. No-op when no operations exist.
+ * Show the next operation in the operations bar's order, wrapping: the
+ * one after the operation in front, which goes back to the background, or
+ * with none in front, the bar's first.
  */
 async cmdShowNextOperation(paneHandle: PaneHandle) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("cmd_show_next_operation", { paneHandle }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Remove every operation that has completed, failed or been cancelled.
+ */
+async cmdDismissFinishedOperations(paneHandle: PaneHandle) : Promise<Result<null, string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("cmd_dismiss_finished_operations", { paneHandle }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2507,7 +2517,7 @@ delete_to_trash: boolean;
  */
 keep_terminal_open: boolean; 
 /**
- * Keep completed/cancelled operations visible in the operations panel.
+ * Keep completed/cancelled operations visible in the operations bar.
  */
 keep_finished_operations: boolean; 
 /**
@@ -4064,7 +4074,12 @@ working_dir: string | null } } |
 { DebugSleep: { duration_seconds: number } }
 export type OperationState = { id: number; kind: string; description: string; total_bytes: number | null; total_items: number | null; bytes_done: number; items_done: number; current_item: string; status: OperationStatus; error: string | null; issue: OperationIssueInfo | null; backgrounded: boolean; 
 /**
- * Produces no UI — neither the progress modal nor a panel row.
+ * Place in the operations bar, lowest first. Stopping on a prompt or
+ * failing moves an operation to the front.
+ */
+position: number; 
+/**
+ * Produces no UI — neither the progress dialog nor the operations bar.
  * Cleared if the operation fails, so the failure surfaces like any
  * other.
  */

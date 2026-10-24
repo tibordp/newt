@@ -1,0 +1,191 @@
+@use "../styles/forced-colors" as fc;
+
+// A strip in the bars' colour, the operations sitting on it as items.
+.bar {
+  display: flex;
+  flex-shrink: 0;
+  background: var(--color-chrome-light);
+  border-top: 1px solid var(--color-separator);
+  font-size: var(--font-size-sm);
+  color: var(--color-chrome-fg);
+  user-select: none;
+}
+
+.chips {
+  display: flex;
+  gap: var(--space-2);
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2);
+}
+
+.chip {
+  display: flex;
+  align-items: stretch;
+  // Sharing the bar evenly, a third of it at most.
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: calc((100% - 2 * var(--space-2)) / 3);
+  border: 1px solid var(--color-separator);
+  border-radius: var(--radius-md);
+  background: var(--color-bg);
+  overflow: hidden;
+
+  &:hover {
+    background: color-mix(in srgb, var(--color-fg) 4%, var(--color-bg));
+  }
+}
+
+// The chip's own button: all of it but a finished one's dismiss.
+.body {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.dismiss {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  padding: 0 var(--space-3);
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  background: none;
+  color: var(--color-fg-muted);
+  cursor: pointer;
+
+  &:hover {
+    color: var(--color-fg);
+  }
+
+  svg {
+    width: 10px;
+    height: 10px;
+  }
+}
+
+// Asking or failed: tinted, so it stands out from the ones getting on.
+.waiting,
+.failed {
+  --tint: var(--color-warning);
+  border-color: color-mix(in srgb, var(--tint) 45%, var(--color-separator));
+  background: color-mix(in srgb, var(--tint) 14%, var(--color-bg));
+
+  &:hover {
+    background: color-mix(in srgb, var(--tint) 22%, var(--color-bg));
+  }
+
+  .detail {
+    color: var(--color-fg);
+  }
+}
+
+.failed {
+  --tint: var(--color-error);
+}
+
+// Not the one in the progress dialog.
+.muted {
+  opacity: 0.45;
+}
+
+.mark {
+  flex-shrink: 0;
+  color: var(--tint);
+  font-size: 0.7em;
+}
+
+.kind {
+  flex-shrink: 0;
+  font-weight: 600;
+  text-transform: capitalize;
+  color: var(--color-fg);
+}
+
+.detail {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--color-fg-muted);
+}
+
+// Takes the room the description leaves.
+.progress {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex: 1 0 auto;
+}
+
+.track {
+  flex: 1;
+  min-width: 48px;
+  height: 4px;
+  background: var(--color-border);
+  border-radius: 2px;
+  overflow: hidden;
+  @include fc.track;
+}
+
+.fill {
+  display: block;
+  height: 100%;
+  background: var(--color-accent);
+  border-radius: 2px;
+  transition: width 0.1s linear;
+  @include fc.fill;
+}
+
+.amount {
+  min-width: 3.5ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-fg-muted);
+  white-space: nowrap;
+}
+
+.done {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--color-success);
+}
+
+.ended {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--color-fg-muted);
+}
+
+.more {
+  flex: none;
+  align-items: center;
+  max-width: none;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  padding: var(--space-2) var(--space-4);
+  box-shadow: none;
+  font: inherit;
+  color: var(--color-fg-muted);
+  cursor: pointer;
+}

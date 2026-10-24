@@ -11,7 +11,7 @@ Frontend (React/TS)  ──Tauri IPC──>  Tauri Backend (Rust)  ──stdin/s
                                      (source of truth)                        Operations execution
 ```
 
-- **Frontend** (`src/`): React UI — dual file panes, terminal (xterm.js), modals, operations panel.
+- **Frontend** (`src/`): React UI — dual file panes, terminal (xterm.js), modals, operations bar.
 - **Tauri backend** (`src-tauri/`): Window management, state (`MainWindowState`), command handlers. Pushes state to frontend via `UpdatePublisher` (treediff → Immer-compatible patches).
 - **Agent** (`libs/newt-agent/`): Separate binary for remoting scenarios (SSH, elevated/pkexec). Communicates with the Tauri backend via a custom binary RPC protocol (bincode over stdin/stdout).
 - **Engine** (`libs/newt-engine/`): Filesystem/terminal/operation trait abstractions with both Local and Remote implementations, VFS backends, and the `api` services on top of RPC.

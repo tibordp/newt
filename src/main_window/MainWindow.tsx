@@ -42,7 +42,8 @@ import {
   executeCommandById,
 } from "../lib/commands";
 import ModalRouter from "./modals/ModalRouter";
-import OperationsPanel, { OperationProgressModal } from "./OperationsPanel";
+import OperationsBar from "./OperationsBar";
+import { OperationProgressModal } from "./OperationProgressModal";
 import { KEYBOARD_MENU_EVENT, MainWindowState, OperationState } from "./types";
 import Pane from "./Pane";
 import { useRowHeight } from "./density";
@@ -193,8 +194,8 @@ function App() {
       ? remoteState.operations[remoteState.foreground_operation_id]
       : null;
 
-  // Silent operations produce no panel row. The backend clears the flag
-  // when one fails, so failed ones appear here like any other.
+  // Silent operations stay out of the operations bar. The backend clears
+  // the flag when one fails, so failed ones appear here like any other.
   const visibleOperations = useMemo(() => {
     const entries = Object.entries(remoteState?.operations ?? {}).filter(
       (e): e is [string, OperationState] =>
@@ -202,6 +203,11 @@ function App() {
     );
     return entries.length > 0 ? Object.fromEntries(entries) : null;
   }, [remoteState?.operations]);
+
+  // Hidden while the progress dialog holds the only operation.
+  const operationsBarShown =
+    !!visibleOperations &&
+    Object.values(visibleOperations).some((op) => op.id !== foregroundOp?.id);
 
   const modalType = remoteState?.modal?.type;
   const modalOpen = !!modalType || !!foregroundOp || !!remoteState?.askpass;
@@ -463,7 +469,27 @@ function App() {
           paneHandle={remoteState.display_options.active_pane}
         />
       )}
-      {foregroundOp && <OperationProgressModal op={foregroundOp} />}
+      {foregroundOp && (
+        <OperationProgressModal
+          key={foregroundOp.id}
+          op={foregroundOp}
+          onNext={
+            operationsBarShown && remoteState && preferences
+              ? () =>
+                  executeCommandById(
+                    "show_next_operation",
+                    remoteState,
+                    preferences,
+                  )
+              : undefined
+          }
+          nextShortcut={
+            preferences?.commands
+              .find((c) => c.id === "show_next_operation")
+              ?.shortcut_display.join("+") || null
+          }
+        />
+      )}
       <div className="container">
         {remoteState &&
           remoteState.connection_status.status === "connected" && (
@@ -596,13 +622,17 @@ function App() {
                 </Allotment>
               </div>
               {visibleOperations && (
-                <OperationsPanel
+                <OperationsBar
                   operations={visibleOperations}
                   foregroundOperationId={foregroundOp?.id}
                 />
               )}
               {preferences?.settings.appearance?.show_command_bar && (
-                <CommandBar state={remoteState} preferences={preferences} />
+                <CommandBar
+                  state={remoteState}
+                  preferences={preferences}
+                  operations={operationsBarShown}
+                />
               )}
             </>
           )}

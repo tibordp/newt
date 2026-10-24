@@ -1,5 +1,6 @@
 @use "../styles/dialog-mixins" as dlg;
 @use "../styles/forced-colors" as fc;
+@use "../styles/focus-ring";
 
 .content {
   @include dlg.dialog-surface;
@@ -33,14 +34,15 @@
   min-width: 0;
 }
 
-.bodyIssueResolution {
+.issueResolution {
+  display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-4);
 }
 
-.bodyIssueMessage {
-  white-space: normal;
+.issueMessage {
+  color: var(--color-error);
   font-size: var(--font-size-sm);
 }
 
@@ -61,11 +63,85 @@
   }
 }
 
-.bodyIssueActions {
+.issueActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+
   button {
     padding: var(--space-2) var(--space-5);
     font-size: var(--font-size-sm);
   }
+
+  // Outranks the padding above.
+  .splitMenuButton {
+    display: inline-flex;
+    align-items: center;
+    align-self: stretch;
+    margin-left: -1px;
+    padding-inline: 0.3em;
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+
+    svg {
+      width: 1em;
+      height: 1em;
+    }
+  }
+}
+
+// Overwrite and the menu of its conditional variants, as one control.
+.splitButton {
+  display: inline-flex;
+
+  > button {
+    @include focus-ring.inset;
+  }
+
+  > button:first-child {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+}
+
+.applyToAll {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 0.8em;
+  white-space: nowrap;
+  cursor: pointer;
+
+  input[type="checkbox"] {
+    margin: 0;
+  }
+}
+
+// Shift held: the next answer is for all.
+.armed {
+  color: var(--color-accent);
+}
+
+.confirmText {
+  font-size: var(--font-size-sm);
+}
+
+// The letter that presses a button.
+.mnemonic {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+// A key on the button it presses, where the label has no letter for it.
+.keyHint {
+  margin-left: var(--space-3);
+  padding: 0 var(--space-1);
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: var(--font-size-xs);
+  line-height: 1.4;
+  opacity: 0.7;
 }
 
 .progressBar {

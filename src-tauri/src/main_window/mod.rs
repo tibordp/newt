@@ -289,7 +289,10 @@ pub struct OperationState {
     pub error: Option<String>,
     pub issue: Option<OperationIssueInfo>,
     pub backgrounded: bool,
-    /// Produces no UI — neither the progress modal nor a panel row.
+    /// Place in the operations bar, lowest first. Stopping on a prompt or
+    /// failing moves an operation to the front.
+    pub position: i64,
+    /// Produces no UI — neither the progress dialog nor the operations bar.
     /// Cleared if the operation fails, so the failure surfaces like any
     /// other.
     pub silent: bool,
@@ -337,6 +340,33 @@ impl Default for Operations {
 }
 
 impl Operations {
+    /// Add an operation that is about to start, behind the others.
+    pub fn insert(&self, id: OperationId, kind: String, description: String, silent: bool) {
+        let mut ops = self.state.write();
+        let position = ops.values().map(|op| op.position + 1).max().unwrap_or(0);
+        ops.insert(
+            id,
+            OperationState {
+                id,
+                kind,
+                description,
+                total_bytes: None,
+                total_items: None,
+                bytes_done: 0,
+                items_done: 0,
+                current_item: String::new(),
+                status: OperationStatus::Scanning,
+                error: None,
+                issue: None,
+                backgrounded: false,
+                position,
+                silent,
+                scanning_items: None,
+                scanning_bytes: None,
+            },
+        );
+    }
+
     /// Operations that haven't finished, failed or been cancelled.
     pub fn running(&self) -> Vec<OperationId> {
         self.state
@@ -1329,7 +1359,6 @@ fn apply_progress(operations: &Operations, progress: OperationProgress, keep_fin
             if keep_finished {
                 if let Some(op) = ops.get_mut(&id) {
                     op.status = OperationStatus::Completed;
-                    op.backgrounded = true;
                 }
             } else {
                 ops.remove(&id);
@@ -1342,13 +1371,13 @@ fn apply_progress(operations: &Operations, progress: OperationProgress, keep_fin
                 op.error = Some(error);
                 op.silent = false;
             }
+            to_front(&mut ops, id);
             operations.end(id, Outcome::Failed);
         }
         OperationProgress::Cancelled { id } => {
             if keep_finished {
                 if let Some(op) = ops.get_mut(&id) {
                     op.status = OperationStatus::Cancelled;
-                    op.backgrounded = true;
                 }
             } else {
                 ops.remove(&id);
@@ -1372,7 +1401,17 @@ fn apply_progress(operations: &Operations, progress: OperationProgress, keep_fin
                     actions: issue.actions,
                 });
             }
+            to_front(&mut ops, id);
         }
+    }
+}
+
+fn to_front(ops: &mut HashMap<OperationId, OperationState>, id: OperationId) {
+    let front = ops.values().map(|op| op.position).min().unwrap_or(0);
+    if let Some(op) = ops.get_mut(&id)
+        && op.position != front
+    {
+        op.position = front - 1;
     }
 }
 
@@ -2572,26 +2611,14 @@ mod operation_tests {
     }
 
     fn insert(operations: &Operations, id: OperationId, silent: bool) {
-        operations.state.write().insert(
-            id,
-            OperationState {
-                id,
-                kind: "copy".into(),
-                description: format!("Copying {id}"),
-                total_bytes: None,
-                total_items: None,
-                bytes_done: 0,
-                items_done: 0,
-                current_item: String::new(),
-                status: OperationStatus::Running,
-                error: None,
-                issue: None,
-                backgrounded: false,
-                silent,
-                scanning_items: None,
-                scanning_bytes: None,
-            },
-        );
+        operations.insert(id, "copy".into(), format!("Copying {id}"), silent);
+    }
+
+    fn order(operations: &Operations) -> Vec<OperationId> {
+        let ops = operations.state.read();
+        let mut order: Vec<_> = ops.values().map(|op| (op.position, op.id)).collect();
+        order.sort();
+        order.into_iter().map(|(_, id)| id).collect()
     }
 
     fn issue(id: OperationId) -> OperationProgress {
@@ -2619,5 +2646,39 @@ mod operation_tests {
         assert_eq!(prompt.description, "Copying 2");
         assert_eq!(prompt.message, "File already exists: a");
         assert!(prompts.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_kept_finished_operation_stays_where_it_was() {
+        let operations = Operations::default();
+        insert(&operations, 1, false);
+        insert(&operations, 2, false);
+        operations.state.write().get_mut(&2).unwrap().backgrounded = true;
+        apply_operation_progress(&operations, OperationProgress::Completed { id: 1 }, true);
+        apply_operation_progress(&operations, OperationProgress::Cancelled { id: 2 }, true);
+        let ops = operations.state.read();
+        assert!(!ops[&1].backgrounded);
+        assert!(ops[&2].backgrounded);
+    }
+
+    #[test]
+    fn a_prompt_or_a_failure_moves_the_operation_to_the_front() {
+        let operations = Operations::default();
+        for id in 1..=3 {
+            insert(&operations, id, false);
+        }
+        assert_eq!(order(&operations), [1, 2, 3]);
+        apply_operation_progress(&operations, issue(3), false);
+        assert_eq!(order(&operations), [3, 1, 2]);
+        apply_operation_progress(&operations, issue(3), false);
+        assert_eq!(order(&operations), [3, 1, 2]);
+        let failed = OperationProgress::Failed {
+            id: 2,
+            error: "gone".into(),
+        };
+        apply_operation_progress(&operations, failed, false);
+        assert_eq!(order(&operations), [2, 3, 1]);
+        insert(&operations, 4, false);
+        assert_eq!(order(&operations), [2, 3, 1, 4]);
     }
 }

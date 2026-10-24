@@ -22,15 +22,24 @@ const BAR_COMMANDS = [
   "user_commands",
 ];
 
+/** Shown after the others while the operations bar is. */
+const OPERATIONS_COMMAND = "show_next_operation";
+
 export default function CommandBar({
   state,
   preferences,
+  operations,
 }: {
   state: MainWindowState;
   preferences: PreferencesState;
+  /// The operations bar is showing.
+  operations: boolean;
 }) {
   const items = useMemo(() => {
-    return BAR_COMMANDS.map((id) => {
+    const ids = operations
+      ? [...BAR_COMMANDS, OPERATIONS_COMMAND]
+      : BAR_COMMANDS;
+    return ids.map((id) => {
       const cmd = preferences.commands.find((c) => c.id === id);
       return {
         id,
@@ -39,7 +48,7 @@ export default function CommandBar({
         shortcut: cmd?.shortcut_display ?? [],
       };
     });
-  }, [preferences.commands]);
+  }, [preferences.commands, operations]);
 
   const handleClick = useCallback(
     (commandId: string) => {

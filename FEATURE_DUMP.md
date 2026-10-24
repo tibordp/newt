@@ -21,7 +21,7 @@ Both splitters are user-resizable by dragging the divider. Clicking splitter div
 **Toggle Maximized Layout** (Mod+F11, palette category View) replaces the split with whatever has focus: the active pane alone, or the terminal panel alone. Nothing else about navigation changes — the layout just follows focus. Tab still switches the active pane, which swaps the pane on screen; moving focus to the terminal (Alt+Down, Ctrl+\`, a new terminal, Send to Terminal) shows the terminal full-window, and moving it back (Alt+Up, hiding the terminal panel, the last terminal closing) shows the active pane again. For the mouse, the pane header and the terminal tab bar each carry a maximize/restore button; a pane's button first makes that pane active, so it is the one that fills the window. A maximized pane's header also starts with a pane-switch button — a two-pane glyph with the shown side filled — that switches to the other pane, as Tab does. Splitter positions are kept while maximized and come back on restore. The state is per window and not persisted — new windows open split.
 
 Additional overlay elements:
-- Operations panel (shows background file operations and progress).
+- Operations bar (background file operations, their progress, and the ones that need attention).
 - Askpass dialog (SSH/sudo password prompts, overlays the main window).
 - Connection status indicator (during connect/disconnect/reconnect).
 - Modal dialogs (all driven by Rust state — never by React `useState`).
@@ -561,7 +561,7 @@ Renames every entry of the effective selection (the selection, else the focused 
 
 The preview is computed in the Rust host, not in the webview: the selection is snapshotted when the dialog opens, every new name is recomputed (off the async runtime, ~100 ms for 100,000 names) a moment after typing pauses, and the dialog is sent the counts and the rows in view only, so selections in the hundreds of thousands stay responsive.
 
-**Running it** (`OperationRequest::BatchRename`, in the operations panel, cancellable, agent-side in remote sessions):
+**Running it** (`OperationRequest::BatchRename`, as an operation, cancellable, agent-side in remote sessions):
 - **Order.** Each entry's new name is vacated before it's taken: a chain (`1→2`, `2→3`) runs from its end, and a cycle (`a↔b`, `x→y→z→x`) is performed as one unit. Dependencies are judged conservatively — by Unicode case folding and normalization wherever names might fold — so a swap like `a→B`, `b→A` on a case-insensitive volume is recognized; on a case-sensitive one such a phantom cycle costs one unnecessary swap.
 - **Cycles** use an atomic exchange where the filesystem has one (Linux `renameat2(RENAME_EXCHANGE)`, macOS `renamex_np(RENAME_SWAP)`): a cycle of *k* entries is *k*−1 exchanges, and no file is ever under a temporary name. Elsewhere (Windows, SFTP, S3) the first entry steps aside to a hidden `.newt-rename-…` name in the same folder, the rest follow, and it takes its new name last. A cycle is never interrupted by Cancel, and one that can't complete is undone — every entry back under its old name.
 - **The filesystem decides.** Every rename is a no-replace rename first, as single Rename does; a re-spelling of the entry itself (`readme` → `README` where case is ignored) goes through. When something else has the name, it's either an entry of the batch that hasn't moved yet — the rename waits for it, and entries still waiting after a full round step aside to a temporary name to break the cycle the names didn't show — or one that has its name for good, which is **never overwritten** (the prompt offers Skip only), or an entry outside the batch, which gets the normal Skip / Overwrite prompt with apply-to-all. Telling a batch entry from an outsider is exact where the listing has file identities (local filesystems: device and inode) and on byte-compared names (S3, archives); over SFTP it asks the server about entries whose names fold together.
@@ -582,7 +582,7 @@ Deletes all selected files and directories (recursive for directories).
 - If the trash preference is on but the selection isn't trashable (e.g. on S3), a dialog explains the items will be deleted permanently and offers **Delete Permanently** / Cancel — this dialog is shown even when `confirm_delete` is off, since the recoverability expectation would otherwise be silently violated.
 - If nothing is selected, the focused file is the target (unless it's `..`).
 
-**Trash execution**: each top-level item is trashed wholesale (`Vfs::trash_item`) and counts as one progress item — no scan walk. The operations panel shows the kind as `trash` ("Moving N item(s) to Trash"). Newt does the trashing itself, the way each platform's own file manager does:
+**Trash execution**: each top-level item is trashed wholesale (`Vfs::trash_item`) and counts as one progress item — no scan walk. The operation shows its kind as `trash` ("Moving N item(s) to Trash"). Newt does the trashing itself, the way each platform's own file manager does:
 
 - **Linux and the BSDs**: the freedesktop.org trash. An item on the same filesystem as `$XDG_DATA_HOME/Trash` (by default `~/.local/share/Trash`) goes there; an item on another filesystem goes to that filesystem's own trash at its top — `.Trash/$uid` when an administrator set up a shared `.Trash` (a sticky directory), else `.Trash-$uid`, created on first use, owned by the user, mode 0700, never a link. A `.trashinfo` beside each item records where it came from and when, so the desktop's trash can restore it; a name already in the trash gets numbered (`photo.2.jpg`). A link is trashed as a link.
 - **macOS**: `NSFileManager`'s `trashItemAtURL`, Finder's own Move to Trash (Put Back included) without scripting Finder: no "Newt wants to control Finder" permission, and it works in a session over SSH too.
@@ -752,30 +752,31 @@ Copy, cut and paste files through the system clipboard, within Newt and to and f
 
 ### Operation Progress and Issue Resolution
 
-Every operation — copy, move, rename and batch rename, delete and trash, pack, permission and property changes, user commands — is tracked in the **Operations Panel**:
+Every operation — copy, move, rename and batch rename, delete and trash, pack, permission and property changes, user commands — shows in a progress dialog, and once sent to the background, in the **operations bar**:
 
 **Foreground modal** (default for new operations):
 - Large overlay showing operation kind, description, progress bar, a percentage for operations that move bytes (items done of the total for deletes, renames and permission changes), the current file being processed (relative path, not full destination path), live transfer speed, and estimated time remaining (ETA).
-- **Cancel** button (rightmost): Stops the operation. Partially copied files are left as-is.
-- **Background** button: Minimizes the operation to the compact panel, freeing the UI for other work.
-- **Esc** maps to Cancel, **click-outside** maps to Background. This is a deliberate asymmetry from the rest of the app where Esc and click-out are symmetric: the progress modal isn't a form being canceled — it's destructive work in flight, and Esc is the panic-cancel reflex (an accidental click-out cancelling a long copy is annoying-but-redoable; an accidental Esc backgrounding a runaway delete is silent destruction).
-- **Show Next Operation** (F10): cycles foreground through all ops by id — backgrounds the current and surfaces the next, wrapping. Useful when multiple ops are running simultaneously.
+- **Cancel Operation** button (rightmost, **Esc**): Stops the operation. Partially copied files are left as-is.
+- **Background** button (**B**, on its key cap): sends the operation to the operations bar, freeing the UI for other work.
+- **Next Operation** button, at the footer's left while there are other operations: Show Next Operation, its key on a key cap.
+- **Esc** cancels, after asking: the footer turns into "Cancel this operation?" with **Keep Running** (Esc again) and **Cancel Operation** (the primary button, focused), so Esc, Enter stops a runaway operation; while it asks, the prompt's letters are off and only **B** still works. The button itself never asks. **Click-outside** and **B** background; Esc never backgrounds a running operation (on a finished one, it puts the dialog away like click-outside).
+- **Show Next Operation** (F10): brings the operation at the front of the bar to the dialog; pressed again with a dialog up, it backgrounds that operation and shows the one after it in the bar's order, wrapping.
+- **Letter keys**: a prompt's answers each answer to a letter, underlined in its label, bare or with Alt — the dialog has no text field for letters to type into, so the underlines always show. **Shift** with the letter (or Shift+Enter on a focused answer, or a Shift+click) answers for all similar issues whatever the "Apply to all" checkbox says (which carries a `Shift` key cap, and lights up while Shift is held), as Reverse does in the sort menu; Retry is only ever for the current attempt. Prompt answers: **S** Skip, **O** Overwrite, **R** Replace (a folder in the way) or Retry, **M** Merge, **D** Delete Permanently; the conditional overwrites answer straight from the dialog too — **N** if newer, **Z** if size differs, **T** if size or date differs — and show their letter in the Overwrite menu.
 
-**Background panel** (compact list):
-- Shows all backgrounded operations as a compact list.
-- Each operation shows: kind, description, progress bar, percentage (or items done), and once it ends Completed / Failed: … / Cancelled.
-- Cancel and Dismiss buttons per operation.
-- An operation waiting on an issue shows the issue's buttons and an **All** (apply to all) checkbox in its row, so it can be answered without bringing it forward; they aren't Tab stops, so focus stays in the pane.
-- **Click a backgrounded operation** to foreground it again (re-opens the modal).
+**Operations bar**: a strip above the function key bar, shown while any operation is in the background. It holds all the session's operations; while one is in the dialog it stays in its place and the others are muted, so Show Next Operation visibly steps along the bar. It's hidden while the dialog holds the only operation.
+- The operations sit side by side, each at most a third of the bar, with its kind and description, a progress bar in the room left over and a percentage (or items done of the total), shortening as more share the bar; those that don't fit fold into a **+N** at the end.
+- An operation that stops on a prompt or fails moves to the front of the bar when it happens, tinted (amber for a prompt, red for a failure) and showing the question or the error in place of its description, so Show Next Operation reaches it first. Screen readers announce it.
+- The bar only shows: clicking an operation (or **+N**, for the first of those folded) brings it back to the dialog, where it's answered, cancelled or dismissed.
+- A running operation stays in the bar until it finishes or is cancelled. A finished one — failed, or completed or cancelled when `behavior.keep_finished_operations` keeps them — has a × to dismiss it with the mouse; **Dismiss Finished Operations** (unbound by default) clears them all at once.
 
 **Operation states**: Scanning → Running (⇄ Waiting for input, while an issue is open) → Completed / Failed / Cancelled.
-- By default, Completed and Cancelled operations are automatically removed from the panel. Set the `behavior.keep_finished_operations` preference to keep them visible until dismissed.
+- By default, Completed and Cancelled operations are removed — from the dialog and the bar — as soon as they end. Set the `behavior.keep_finished_operations` preference to keep them visible until dismissed.
 - Failed operations persist with an error message until dismissed.
-- A finished operation in the foreground modal offers Close. With the default settings that is a failed one; a completed or cancelled one shows it only when kept (and brought back to the foreground).
+- A finished operation in the foreground modal offers Close. With the default settings that is a failed one. When finished operations are kept, one that completes or is cancelled stays where it was: in its dialog, showing Completed or Cancelled with Close, or in the bar.
 
 **Issue resolution** (file conflicts):
 When an operation encounters a conflict:
-- The foreground modal shows the issue (e.g., "File 'readme.txt' already exists"). An issue that carries a `detail` gets a collapsed **Details** panel under the message, selectable text (paths, the option that would have avoided the issue); the compact background row shows the same text as a hover tooltip.
+- The foreground modal shows the issue (e.g., "File 'readme.txt' already exists"). An issue that carries a `detail` gets a collapsed **Details** panel under the message, selectable text (paths, the option that would have avoided the issue); the operation's item in the bar shows it in its tooltip.
 - Available actions depend on the issue type:
 
 | Issue Type | Available Actions |
@@ -1255,7 +1256,7 @@ Every spawned terminal (and every user command, both terminal- and operation-mod
 | `newt focus <path>` | Alias for the leaf-focus form of `cd`. |
 | `newt cat <path>` | Stream a file to stdout through the session VFS. Relative paths resolve against the *pane* — works inside archives/S3 mounts. Reads to the file's actual end, so a `/proc` file that reports 0 bytes prints its content. |
 | `newt view <path>` / `newt edit <path> [--wait]` | Open the built-in viewer / editor (pane-relative resolution like `cat`). A FIFO, socket or device is refused. `edit --wait` returns only once the editor window has closed, so `EDITOR='newt edit --wait'` makes `git commit`, `crontab -e` and the like edit in Newt; interrupting newt leaves the window open. |
-| `newt cp <src>… <dest> [--wait]` / `newt mv` | Enqueue a copy/move through the operations framework (prints the operation id). Multiple sources need an existing dir; single source to a non-existent leaf copies/moves under the new name (a same-directory `mv` is a plain rename). Trailing slash asserts directory-ness; existence checks go through the session VFS. `--wait` returns once the operation has ended instead — exit 0 when it finished, 1 with its error when it failed or was cancelled from the panel — while its progress and any conflict prompts show in the operations panel as usual; interrupting newt (Ctrl-C) cancels the operation. |
+| `newt cp <src>… <dest> [--wait]` / `newt mv` | Enqueue a copy/move through the operations framework (prints the operation id). Multiple sources need an existing dir; single source to a non-existent leaf copies/moves under the new name (a same-directory `mv` is a plain rename). Trailing slash asserts directory-ness; existence checks go through the session VFS. `--wait` returns once the operation has ended instead — exit 0 when it finished, 1 with its error when it failed or was cancelled — while its progress and any conflict prompts show in its dialog and the operations bar as usual; interrupting newt (Ctrl-C) cancels the operation. |
 | `newt rm <path>… [-r] [--permanent] [--wait]` | Enqueue a delete through the operations framework, without a confirmation prompt (paths resolve like `cp`'s). Directories need `-r`. Items go to the trash when `behavior.delete_to_trash` is on and their filesystem has one; with the setting on and no trash there (S3, SFTP, an archive), nothing is deleted unless `--permanent` is given. `--wait` as for `cp`. |
 | `newt mkdir <path>… [-p]` | Create directories on whatever filesystem the path names — an S3 prefix, an SFTP mount, the remote host — and refresh the panes showing their parents. `-p` creates missing parents and accepts an existing directory. |
 | `newt select [pattern…] [--add\|--remove]` | Set the pane's selection. With patterns: the Select by Pattern dialog's syntax (case-insensitive glob, `/` prefix for regex) against visible entries, matches of several patterns unioned — so a shell-expanded unquoted `*.c` works, each file name being a literal glob. Without: names read from stdin, one per line — a bare name is a pane entry as listed (works on S3/archives; `ls \| newt select`), a name containing a separator resolves against the shell's cwd and only counts if it lands in the pane's directory (so `git ls-files \| newt select` picks the top-level tracked files of the pane's directory and ignores nested ones). Replaces the selection by default; `--add`/`--remove` adjust it instead. Prints "N matched". With no pattern and a terminal for stdin it's an error rather than a wait. |
@@ -1850,9 +1851,9 @@ All standard Jinja2 built-in filters are also available (`map`, `join`, `upper`,
 **Operation mode** (`terminal = false`):
 - Renders the template into a command string.
 - Executes as a background operation (same as copy/move/delete).
-- Shows progress in the Operations Panel.
+- Shows progress like any other operation.
 - Can be backgrounded.
-- `silent = true` suppresses the operation's UI entirely: no progress modal, no row in the operations panel, so a command that finishes in milliseconds leaves no flicker behind. Distinct from *backgrounded*, which is a visible operation the user pushed aside and which keeps its panel row. A failure clears the flag, so a failed silent command surfaces exactly like any other operation.
+- `silent = true` suppresses the operation's UI entirely: no progress dialog, nothing in the operations bar, so a command that finishes in milliseconds leaves no flicker behind. Distinct from *backgrounded*, which is a visible operation the user pushed aside and which stays in the operations bar. A failure clears the flag, so a failed silent command surfaces exactly like any other operation.
 
 The two flags are mode-specific: the Commands tab shows "Keep terminal open" or "Run silently" depending on the "Run in terminal" checkbox, and each is ignored in the other mode.
 
@@ -1920,7 +1921,7 @@ confirm_delete = true       # Ask for confirmation before deleting
 confirm_close = true        # Ask before closing a window with terminals open or operations running
 delete_to_trash = true      # Move deletes to the OS trash; Delete Permanently bypasses
 keep_terminal_open = true   # Keep terminal tab open after shell exits
-keep_finished_operations = false  # Keep completed/cancelled ops in panel
+keep_finished_operations = false  # Keep completed/cancelled ops in the operations bar
 notify_on_prompt = true     # System notification when an operation stops on a prompt while its window isn't focused
 quick_search = true         # Use prefix quick-search; when false, typing opens regex filter
 allow_remote_host_access = false  # Allow remote sessions to be given access to this host (per connection)
@@ -2063,7 +2064,7 @@ Available in debug builds only, from the palette or F12 (`debug`, View category)
 - **Toggle DevTools**: Opens/closes the webview's developer tools (the WebKitGTK inspector on Linux).
 - **Reload Window**: Reloads the frontend UI.
 - **Crash (throw error)**: Tests the ErrorBoundary by throwing a React error.
-- **Run test operation (1m)**: Starts a dummy operation that runs for a minute, and closes the dialog — for trying the operations panel.
+- **Run test operation (1m)**: Starts a dummy operation that runs for a minute, and closes the dialog — for trying the progress dialog and the operations bar.
 
 ### Keybinding System
 
@@ -2114,6 +2115,8 @@ Optional bottom bar (toggled in preferences: `appearance.show_command_bar`, defa
 Shows clickable buttons for frequently used commands, each with its shortcut above its short name (the full name on hover where it's abbreviated):
 
 Remote | CmdPalette | Rename | View | Edit | Copy | Move | MkDir | Delete | UsrMenu
+
+followed by **Ops** (Show Next Operation, F10) while the operations bar shows.
 
 Clicking a button executes the command; the buttons never take focus. Right-clicking the bar offers Hide Command Bar, which turns the preference off; Settings turns it back on.
 
@@ -2417,7 +2420,8 @@ Toggles whether hidden entries are shown, in every pane of every window at once.
 | Mod+, | Settings | Any |
 | F1 (or Mod+Shift+P) | Command palette | Any |
 | F9 | User commands palette | Pane focused |
-| F10 | Show Next Operation (cycle foreground op) | Any |
+| F10 | Show Next Operation (front of the operations bar first) | Any |
+| (unbound) | Dismiss Finished Operations (completed, failed and cancelled) | Any |
 | Shift+F10 / Menu | Context menu (fixed) | Pane focused |
 | Mod+F11 | Toggle maximized layout | Any |
 | Mod+Shift+F3 | Toggle Quick View | Any |

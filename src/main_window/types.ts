@@ -20,12 +20,12 @@ export type {
   FsStats,
   GitEntryStatus,
   MainWindowState,
+  OperationState,
   PaneStats,
   PaneViewState as PaneState,
   Sorting,
   TerminalView as Terminal,
 } from "../lib/bindings";
-export type { OperationState } from "./OperationsPanel";
 
 /// Per-row context passed to column renderers.
 export type FileRowContext = {

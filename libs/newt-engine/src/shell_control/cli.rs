@@ -183,10 +183,10 @@ the pane. With --wait, return only once the window has closed, which makes
         wait: bool,
     },
 
-    /// Copy files through the operations panel
+    /// Copy files as a Newt operation
     #[command(long_about = "\
 Enqueue a copy through the operations framework and print the operation
-id; progress, conflicts and cancellation show up in the operations panel.
+id; its progress and conflicts show in the window, as an F5 copy's do.
 Several sources need an existing directory as DEST. A single source may
 name a new file (copied under that name); a trailing slash on DEST insists
 on a directory.
@@ -206,7 +206,7 @@ newt (Ctrl-C) cancels the copy.")]
         wait: bool,
     },
 
-    /// Move files through the operations panel
+    /// Move files as a Newt operation
     #[command(long_about = "\
 Enqueue a move through the operations framework and print the operation
 id. Destination rules are those of `newt cp`; moving a single source to a
@@ -223,7 +223,7 @@ new name in the same directory is a plain rename. --wait as for `newt cp`.")]
         wait: bool,
     },
 
-    /// Delete files through the operations panel
+    /// Delete files as a Newt operation
     #[command(long_about = "\
 Enqueue a delete through the operations framework and print the operation
 id. Items go to the trash when `behavior.delete_to_trash` is on (the
