@@ -119,6 +119,8 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
     "NSString",
     "NSURL",
     "NSError",
+    "NSData",
+    "NSDictionary",
 ] }
 objc2-app-kit = { version = "0.3", default-features = false, features = [
     "std",
@@ -155,6 +157,11 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
     "NSPopUpButtonCell",
     "NSMenuItemCell",
     "NSTextFieldCell",
+    "NSImage",
+    "NSImageRep",
+    "NSBitmapImageRep",
+    "NSGraphics",
+    "NSGraphicsContext",
 ] }
 objc2-uniform-type-identifiers = { version = "0.3", default-features = false, features = [
     "std",

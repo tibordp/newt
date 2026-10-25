@@ -208,6 +208,7 @@ pub fn create_specta_builder() -> Builder<Wry> {
             ping,
             close_modal,
             open_url,
+            crate::peers::peer_icons,
             cmd_documentation,
             operations::confirm_delete,
             dialog::dialog,

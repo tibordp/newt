@@ -19,6 +19,7 @@ pub mod keychain;
 pub mod main_window;
 pub mod notifications;
 pub mod open_with;
+pub mod peers;
 pub mod preferences;
 pub mod runtime_state;
 pub mod session_memory;

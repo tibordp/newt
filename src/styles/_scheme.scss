@@ -1,0 +1,13 @@
+// For a CSS module's rules, the theme cascade of `_theme-dark.scss`:
+// `data-theme` pins a theme, otherwise the system's applies.
+@mixin dark {
+  @media (prefers-color-scheme: dark) {
+    :global(:root:not([data-theme="light"])) & {
+      @content;
+    }
+  }
+
+  :global(:root[data-theme="dark"]) & {
+    @content;
+  }
+}

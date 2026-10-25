@@ -37,7 +37,7 @@ export default function ConfirmClose({
           <span>
             {stopping
               ? "Stopping the running operations…"
-              : `${what.charAt(0).toUpperCase()}${what.slice(1)}. Closing the window ${running > 0 ? "stops" : "ends"} ${ends}.`}
+              : `${what.charAt(0).toUpperCase()}${what.slice(1)}. Closing the window will ${running > 0 ? "stop" : "close"} ${ends}.`}
           </span>
         </Dialog.Description>
       </DialogBody>

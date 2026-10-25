@@ -1,3 +1,32 @@
+@use "../../styles/scheme";
+
+// About's content, or the pond: the dialog follows its size as it grows
+// from one to the other.
+.stage {
+  // The colours of the sun that rises out of the icon, which the pond sits
+  // on: the icon's own, or a night sky's in a dark theme.
+  --sun: #ffcc00;
+  --sun-deep: #b38f00;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  outline: none;
+  transition:
+    width 1.2s ease-in-out,
+    height 1.2s ease-in-out;
+
+  // Back to About briskly: the sunrise takes its time only on the way in.
+  &.shrinking {
+    transition-duration: 0.6s;
+  }
+
+  @include scheme.dark {
+    --sun: #142d48;
+    --sun-deep: #0b1a2c;
+  }
+}
+
 .body {
   align-items: center;
   text-align: center;
@@ -7,12 +36,99 @@
 .icon {
   cursor: default;
   user-select: none;
-  transition: transform 0.2s;
 }
 
-.iconTilted {
+// Back and forth by `--wiggle`, settling.
+.wiggle {
   composes: icon;
-  transform: rotate(5deg);
+  animation: wiggle 0.55s ease-in-out;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+// A sun rising from the middle of the icon's disc to fill the dialog, under
+// the icon's newt, which stays out of About's blur on top of it; both kept
+// centred as the dialog grows. The newt melts into the sun as it spreads,
+// the sun fades at the end to show the pond.
+.sun,
+.perched {
+  position: absolute;
+  left: 50%;
+  pointer-events: none;
+}
+
+.sun {
+  z-index: 1;
+  border-radius: 50%;
+  background: var(--sun);
+  animation: rise 1.6s cubic-bezier(0.45, 0, 0.55, 1) forwards;
+}
+
+.perched {
+  z-index: 2;
+  animation: perch 1.6s linear forwards;
+}
+
+// From the middle of the icon's disc, over it and on to the dialog's
+// corners: in a dark theme a night sky spreading over the icon's sun.
+@keyframes rise {
+  from {
+    transform: scale(0);
+  }
+  75% {
+    transform: scale(var(--rise));
+    opacity: 1;
+  }
+  to {
+    transform: scale(var(--rise));
+    opacity: 0;
+  }
+}
+
+// Melting into the sun, gone before the dialog has finished growing and
+// shows the pond.
+@keyframes perch {
+  35% {
+    filter: blur(0);
+    opacity: 1;
+  }
+  65%,
+  to {
+    filter: blur(10px);
+    opacity: 0;
+  }
+}
+
+.about {
+  display: flex;
+  flex-direction: column;
+}
+
+// About on its way out while the dialog grows.
+.fading {
+  composes: about;
+  filter: blur(8px);
+  opacity: 0;
+  transition:
+    filter 1s ease-in,
+    opacity 1s ease-in;
+}
+
+@keyframes wiggle {
+  20% {
+    transform: rotate(calc(var(--wiggle) * -1)) scale(1.04);
+  }
+  40% {
+    transform: rotate(var(--wiggle)) scale(1.04);
+  }
+  60% {
+    transform: rotate(calc(var(--wiggle) * -0.6));
+  }
+  80% {
+    transform: rotate(calc(var(--wiggle) * 0.3));
+  }
 }
 
 .appName {
@@ -56,15 +172,4 @@
 .license {
   font-size: var(--font-size-sm);
   color: var(--color-fg-muted);
-}
-
-.factCard {
-  margin-top: var(--space-2);
-  padding: var(--space-3) var(--space-4);
-  background: var(--color-input-bg);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
-  font-style: italic;
-  max-width: 320px;
 }

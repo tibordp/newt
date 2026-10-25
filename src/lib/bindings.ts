@@ -56,6 +56,18 @@ async openUrl(url: string) : Promise<Result<null, string>> {
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * The file managers installed here, with their icons. The lookups are the
+ * platform UI toolkit's, so they run on the main thread.
+ */
+async peerIcons() : Promise<Result<Peer[], string>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("peer_icons") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async cmdDocumentation(paneHandle: PaneHandle) : Promise<Result<null, string>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("cmd_documentation", { paneHandle }) };
@@ -4169,6 +4181,14 @@ context_badges: ContextBadge[];
  * enricher id.
  */
 enrichment_activity: Partial<{ [key in string]: string }> }
+/**
+ * Another file manager.
+ */
+export type Peer = { name: string; 
+/**
+ * Its application icon, as a data URL.
+ */
+icon: string }
 export type PlatformStyle = "macos" | "windows" | "gnome" | "kde"
 export type PropertyField = { 
 /**

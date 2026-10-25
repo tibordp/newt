@@ -2168,7 +2168,6 @@ Available from the command palette (and first in the app menu on macOS). Shows:
 - **Links**: Website (newt-fm.org), Documentation (newt-fm.org/docs/), GitHub — each hands the URL to the system browser via `open_url`.
 - **License**: GNU General Public License v3.0 or later.
 - **Third-Party Notices…**: opens the notices dialog (below).
-- **Easter egg**: Click the icon 3 times to display a random newt fact (12 facts in rotation); every further click picks another. The icon rotates slightly on activation.
 - **Close** is focused when the dialog opens.
 
 Build metadata (git revision, target) is captured at compile time via `build.rs` and gracefully falls back when git is unavailable; `newt --version` prints the same.
