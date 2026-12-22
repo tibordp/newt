@@ -190,7 +190,7 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 ## Rust crates
 
-710 crates, the superset across every target platform and feature.
+712 crates, the superset across every target platform and feature.
 
   adler2 2.0.1 — 0BSD OR MIT OR Apache-2.0
       Copyright (C) Jonas Schievink <jonasschievink@gmail.com>
@@ -595,6 +595,8 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) 2014 The Rust Project Developers
   gio 0.22.11 — MIT
   gio-sys 0.22.11 — MIT
+  gio-unix 0.22.11 — MIT
+  gio-unix-sys 0.22.11 — MIT
   glib 0.22.11 — MIT
   glib-macros 0.22.11 — MIT
   glib-sys 0.22.11 — MIT

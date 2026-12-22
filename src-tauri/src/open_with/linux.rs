@@ -5,7 +5,7 @@ use gio::prelude::*;
 use super::OpenWithApp;
 
 fn content_type(name: &str) -> gio::glib::GString {
-    gio::content_type_guess(Some(Path::new(name)), &[]).0
+    gio::content_type_guess(Some(Path::new(name)), None::<&[u8]>).0
 }
 
 pub fn apps_for(name: &str) -> Vec<OpenWithApp> {

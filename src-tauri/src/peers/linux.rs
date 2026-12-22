@@ -33,7 +33,9 @@ pub fn peers() -> Vec<Peer> {
     FILE_MANAGERS
         .iter()
         .filter_map(|&(name, ids)| {
-            let app = ids.iter().find_map(|id| gio::DesktopAppInfo::new(id))?;
+            let app = ids
+                .iter()
+                .find_map(|id| gio_unix::DesktopAppInfo::new(id))?;
             let png = theme
                 .lookup_by_gicon(
                     &app.icon()?,
