@@ -22,6 +22,7 @@ import {
 } from "./primitives";
 import styles from "./Properties.module.scss";
 import { visibleName } from "../../lib/bidi";
+import { modeToApply } from "./permissions";
 
 type PropertiesProps = CommonDialogProps & ModalDataOf<"properties">;
 
@@ -360,12 +361,17 @@ export default function Properties({
     // ones with actual changes (recursive-only counts for the
     // permission editor, matching its historical behavior).
     if (canEdit && (metaDirty || (recursive && sheetOps.length === 0))) {
+      const mode = modeToApply(
+        { set: initialModeSet, clear: initialModeClear },
+        { set: modeSet, clear: modeClear },
+        { recursive, ownershipChanged: ownerChanged || groupChanged },
+      );
       safe(
         commands.setMetadata(
           context?.pane_handle ?? null,
           paths,
-          modeSet,
-          modeClear,
+          mode.set,
+          mode.clear,
           ownerChanged ? parseOwnerId(ownerEdit.value) : null,
           groupChanged ? parseOwnerId(groupEdit.value) : null,
           recursive,

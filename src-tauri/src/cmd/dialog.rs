@@ -2,9 +2,10 @@ use std::sync::Arc;
 
 use newt_common::path::{VfsId, VfsPath};
 use newt_engine::batch_rename::rule::Rule;
+use newt_engine::filesystem::Filesystem;
 use newt_engine::operation::OperationRequest;
 use newt_engine::quick_open::QuickOpenOptions;
-use newt_engine::vfs::PathStyle;
+use newt_engine::vfs::{File, PathStyle};
 use tauri::Manager;
 
 use super::{MODE_MASK, usergroup_id};
@@ -81,6 +82,19 @@ fn leaf_name_separators(ctx: &MainWindowContext, destination: &VfsPath) -> Strin
         .collect()
 }
 
+/// The folder at `path` and its details. A pane keeps the path of a link it
+/// went through, and metadata changes never reach a link's target, so for a
+/// link both are the folder it leads to. `None` if it can't be read.
+async fn stat_folder(fs: &dyn Filesystem, path: VfsPath) -> Option<(VfsPath, File)> {
+    let entry = fs.file_info(path.clone(), false).await.ok()?;
+    if !entry.is_symlink() {
+        return Some((path, entry));
+    }
+    let target = fs.resolve_link(path).await.ok()?;
+    let entry = fs.file_info(target.clone(), false).await.ok()?;
+    Some((target, entry))
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn dialog(
@@ -104,6 +118,25 @@ pub async fn dialog(
         let app_handle = ctx.window().app_handle().clone();
         let global_ctx: tauri::State<crate::GlobalContext> = app_handle.state();
         global_ctx.runtime_state().state()
+    };
+    let folder = if dialog == DialogKind::DirectoryProperties {
+        let pane = ctx
+            .panes()
+            .require(pane_handle.expect("a pane dialog names its pane"))?;
+        let path = pane.path();
+        // Only where a stat is cheap: an archive's waits for its index.
+        let can_stat = ctx
+            .vfs_info()?
+            .descriptor(path.vfs_id)
+            .is_some_and(|(d, _)| d.can_set_metadata());
+        let stat = if can_stat {
+            stat_folder(&*ctx.fs()?, path.clone()).await
+        } else {
+            None
+        };
+        Some((path, stat))
+    } else {
+        None
     };
     // Set when a Properties modal wants its extended-property sheet
     // fetched after opening (open-then-fill): (modal paths — the write
@@ -149,9 +182,13 @@ pub async fn dialog(
                 },
                 DialogKind::DirectoryProperties => {
                     let pane = require_pane()?;
-                    let pane_path = pane.path();
-                    let file_list = pane.file_list();
-                    let dir_entry = file_list.files().iter().find(|f| f.name == "..");
+                    // The pane may have moved on while the folder was read.
+                    let (pane_path, stat) = folder.expect("read before opening");
+                    let (target, dir_entry) = match stat {
+                        Some((target, entry)) => (target, Some(entry)),
+                        None => (pane_path.clone(), None),
+                    };
+                    let dir_entry = dir_entry.as_ref();
 
                     let descriptor = ctx
                         .vfs_info()
@@ -165,7 +202,7 @@ pub async fn dialog(
                     let sheet = if descriptor.as_ref().is_some_and(|(d, _)| {
                         d.has_extended_properties() && d.can_stat_directories()
                     }) {
-                        sheet_fetch = Some((vec![pane_path.clone()], vec![pane_path.clone()]));
+                        sheet_fetch = Some((vec![target.clone()], vec![target.clone()]));
                         PropertySheetState::Loading
                     } else {
                         PropertySheetState::Hidden
@@ -196,7 +233,7 @@ pub async fn dialog(
                     let fs_stats = at_volume_root.then_some(stats).flatten();
 
                     ModalDataKind::Properties {
-                        paths: vec![pane_path],
+                        paths: vec![target],
                         can_set_metadata,
                         name,
                         size: dir_entry.and_then(|f| f.size),
@@ -1307,3 +1344,35 @@ pub fn open_settings_at(ctx: MainWindowContext, query: String) -> Result<(), Err
 cmd_dialog!(cmd_debug, DialogKind::Debug);
 cmd_dialog!(cmd_connection_log, DialogKind::ConnectionLog);
 cmd_dialog!(cmd_about, DialogKind::About);
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use newt_common::path::PathBuf;
+    use newt_engine::vfs::{LocalVfs, VfsRegistry, VfsRegistryFs};
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    #[tokio::test]
+    async fn directory_properties_describe_the_folder_itself() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let root = dir.path().canonicalize().expect("canonicalize");
+        let folder = root.join("folder");
+        std::fs::create_dir(&folder).expect("mkdir");
+        let chmod = |path, mode| {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).expect("chmod")
+        };
+        chmod(&root, 0o700);
+        chmod(&folder, 0o755);
+        let link = root.join("link");
+        symlink(&folder, &link).expect("symlink");
+
+        let fs = VfsRegistryFs::new(Arc::new(VfsRegistry::with_root(Arc::new(LocalVfs::new()))));
+        let at = |path| VfsPath::new(VfsId::ROOT, PathBuf::from_native(path));
+        for path in [&folder, &link] {
+            let (target, entry) = stat_folder(&fs, at(path)).await.expect("stat");
+            assert_eq!(target, at(&folder));
+            assert_eq!(entry.mode.expect("mode").0 & 0o7777, 0o755);
+        }
+        assert!(stat_folder(&fs, at(&root.join("gone"))).await.is_none());
+    }
+}
