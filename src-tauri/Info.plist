@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- WebKit logs each evaluateJavaScript and ipc:// request at a level
+	     macOS saves to disk, and Tauri delivers messages that way: a busy
+	     terminal comes to hundreds of lines a second. -->
+	<key>OSLogPreferences</key>
+	<dict>
+		<key>com.apple.WebKit</key>
+		<dict>
+			<key>DEFAULT-OPTIONS</key>
+			<dict>
+				<key>Level</key>
+				<dict>
+					<key>Enable</key>
+					<string>Off</string>
+				</dict>
+			</dict>
+		</dict>
+	</dict>
+</dict>
+</plist>
