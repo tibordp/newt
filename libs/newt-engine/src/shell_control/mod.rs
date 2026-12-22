@@ -1,6 +1,6 @@
 //! Shell integration: the `newt` CLI inside built-in terminals remote-controls
 //! the owning session over per-session HTTP (Unix domain socket / Windows
-//! named pipe). See `design_docs/DESIGN_SHELL_INTEGRATION.md`.
+//! named pipe). See `design_docs/done/DESIGN_SHELL_INTEGRATION.md`.
 //!
 //! Unlike the host↔agent RPC, this protocol crosses versions: shells outlive
 //! app restarts and upgrades, so unknown routes and malformed requests are

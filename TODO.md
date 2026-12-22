@@ -2,7 +2,7 @@
 
 ## Shell integration (`newt` CLI in built-in terminals)
 
-Design: `design_docs/DESIGN_SHELL_INTEGRATION.md`.
+Design: `design_docs/done/DESIGN_SHELL_INTEGRATION.md`.
 
 - `behavior.shell_integration = false` gates local sessions only; agents always create the control server (they can't see host preferences). Propagate the flag at agent spawn (env for bootstrap transports like `NEWT_AGENT_MODE`, an arg for direct spawns) if disabling remotely turns out to matter.
 - Per-terminal pane affinity (`NEWT_TERMINAL` is already injected).
@@ -10,16 +10,16 @@ Design: `design_docs/DESIGN_SHELL_INTEGRATION.md`.
 
 ## Remote sessions and agent mounts
 
-Design: `design_docs/DESIGN_AGENT_VFS_MOUNTS.md`, `design_docs/DESIGN_ENRICHERS_AND_RESOURCES.md`.
+Design: `design_docs/done/DESIGN_AGENT_VFS_MOUNTS.md`, `design_docs/done/DESIGN_ENRICHERS_AND_RESOURCES.md`.
 
 - Hairpin `get_property_sheet` — the one path-targeted `Filesystem` verb still not diverted. Gated on `RemoteVfsDescriptor::has_extended_properties()` (false today, and `RemoteVfs` doesn't remote the verb), i.e. it needs the "local property sheets in a remote session" feature, not just a hairpin arm.
 - WSL is the one transport still bootstrapped non-login, so its agent never sources `~/.profile` and starts with a barer `PATH` than a `wsl.exe` shell would. It can't just take `-lc` like SSH: `WslLaunch` execs the agent directly with no handshake, so RPC starts on the first byte of stdout and any profile that prints a banner would corrupt the stream. Give WSL the same `NEWT:` handshake as `SpawnSpec::Bootstrap` (which skips non-`NEWT:` lines precisely to absorb login-shell chatter), then enable `login_shell` for it.
 - Agent-VFS pane mounts aren't enriched (enrichment is session-level; the sub-agent's `--serve-vfs` mode has no enricher dispatcher). Needs per-VFS enricher routing, the way `Vfs` verbs remote, if it proves wanted.
-- `Vfs`-level remoting of the property-sheet verbs (`API_VFS_*` constants + `RemoteVfs`/`VfsDispatcher` arms) — deferred until `LocalVfs` grows a sheet (xattrs); nothing crosses that layer today. (Design: `design_docs/DESIGN_VFS_PROPERTY_SHEETS.md`.)
+- `Vfs`-level remoting of the property-sheet verbs (`API_VFS_*` constants + `RemoteVfs`/`VfsDispatcher` arms) — deferred until `LocalVfs` grows a sheet (xattrs); nothing crosses that layer today. (Design: `design_docs/done/DESIGN_VFS_PROPERTY_SHEETS.md`.)
 
 ## Platform locations (hot paths, promoted)
 
-Design: `design_docs/DESIGN_PLATFORM_LOCATIONS.md`. Doctrine (platform mounts → `LocalVfs`, discovery/enrichment only, no native SMB/NFS/FTP clients) is settled. Volumes are classified and listed in the VFS selector, queried when it opens (no change events).
+Design: `design_docs/done/DESIGN_PLATFORM_LOCATIONS.md`. Doctrine (platform mounts → `LocalVfs`, discovery/enrichment only, no native SMB/NFS/FTP clients) is settled. Volumes are classified and listed in the VFS selector, queried when it opens (no change events).
 
 - Eject/unmount a volume from the VFS selector (×), dispatched by what mounted it: `gio mount -u` (gvfs), `udisksctl unmount` (media), `diskutil unmount` (macOS).
 - Volumes of agent mounts (SSH, containers): the sub-agent has no Hot Paths provider.
@@ -42,7 +42,7 @@ Design: `design_docs/DESIGN_PLATFORM_LOCATIONS.md`. Doctrine (platform mounts �
 
 ## Archive follow-ups
 
-Design: `design_docs/DESIGN_7Z_VFS.md` (newt) and
+Design: `design_docs/done/DESIGN_7Z_VFS.md` (newt) and
 `~/src/iluvatar/design_docs/DESIGN_STREAM_ENGINE.md` (iluvatar).
 
 - Implement `Vfs::revalidate` for the archive VFSes (zip, tar, 7z, compressed files). The trait is wired through to the navigation layer (called when a pane crosses into a VFS that advertises `VfsDescriptor::can_revalidate`); the archive impl should stat the origin file's mtime against the value captured at mount time and rebuild the index in place if it drifted, returning `Refreshed`. Mount identity (`VfsId`, `mount_meta`, `origin`) must be preserved so history entries remain valid; flip `can_revalidate` to true on the descriptors.
@@ -66,7 +66,7 @@ Design: `design_docs/DESIGN_7Z_VFS.md` (newt) and
 
 ## Exclusive writes
 
-Design: `design_docs/DESIGN_EXCLUSIVE_WRITES.md`.
+Design: `design_docs/done/DESIGN_EXCLUSIVE_WRITES.md`.
 
 - SFTP answers `NotSupported` to `create_new` and a `no_replace` rename, so copies and moves to SFTP still stat every destination. `create_new` is `SSH_FXF_EXCL` (the refusal is a bare `SSH_FX_FAILURE`, classified by an lstat, as `rename` already does). The no-replace rename needs the plain v3 `SSH_FXP_RENAME`, which `openssh-sftp-client`'s `Fs::rename` never sends to a server offering `posix-rename`; its low-level write end is private, so this wants an upstream change.
 - Custom S3 endpoints never offer `create_new`. Verify which stores honour `If-None-Match` on PutObject, CompleteMultipartUpload and CopyObject (MinIO, R2, Ceph RGW, …) and allow them.
@@ -105,7 +105,7 @@ Release engineering:
 Correctness and UX:
 
 - Huge directories: sync commands do O(n) work on the main thread shared by all windows, and a streaming listing is re-cloned and re-sorted every 100 ms under the view-state lock.
-- Properties: owner and group take numeric IDs only (no account names); Windows has no attribute editor.
+- Properties: owner and group take numeric IDs only (no account names); Windows has no attribute editor. Superseded by the Properties rework: show everything Newt can tell about a file, folder or volume and edit everything but contents, in tabs, with folder size from the du enricher. Design: `design_docs/DESIGN_PROPERTIES_DIALOG.md`.
 - Bidi formatting characters show as U+FFFD in the file list, the path bar, Delete, Copy/Move, Properties and operation prompts, but not yet in the window title (set from Rust), Rename, Quick View, the viewer and editor, or palettes.
 
 

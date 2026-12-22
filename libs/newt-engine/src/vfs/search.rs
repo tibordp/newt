@@ -5,7 +5,7 @@
 //! delete — every existing pane affordance reuses the matching results
 //! without any one-off "search results modal" plumbing.
 //!
-//! ## Shape (see `design_docs/DESIGN_RECURSIVE_SEARCH.md`)
+//! ## Shape (see `design_docs/done/DESIGN_RECURSIVE_SEARCH.md`)
 //!
 //! - **Flat list, not pruned tree.** Every match is a top-level entry at
 //!   `/`. The displayed `name` is the basename; identity within the
@@ -36,7 +36,7 @@
 //!   goes away (or on unmount); a cancelled run stays partial. Progress
 //!   goes through the mount's `ProgressReporter`.
 //!
-//! See `DESIGN_RECURSIVE_SEARCH.md` for rejected alternatives (pruned
+//! See `design_docs/done/DESIGN_RECURSIVE_SEARCH.md` for rejected alternatives (pruned
 //! tree, `File::Real`/`File::Alias` enum, etc.) and what's deliberately
 //! deferred (archive/S3 native search, tree-view toggle, …).
 

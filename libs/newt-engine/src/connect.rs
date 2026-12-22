@@ -1,7 +1,7 @@
 //! Agent connection establishment over spawn-style transports (SSH, docker,
 //! podman, kubectl, custom shell). Symmetric infrastructure: the host uses it
 //! for full remote sessions; the agent will use the same paths to spawn
-//! sub-agents for pane-scoped mounts (see DESIGN_AGENT_VFS_MOUNTS.md).
+//! sub-agents for pane-scoped mounts (see design_docs/done/DESIGN_AGENT_VFS_MOUNTS.md).
 
 use std::process::Stdio;
 use std::sync::Arc;

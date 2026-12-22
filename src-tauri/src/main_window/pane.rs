@@ -2807,9 +2807,9 @@ impl PaneViewState {
         if let Some(last) = self.files.len().checked_sub(1) {
             let lo = start.min(end).min(last);
             let hi = start.max(end).min(last);
-            for i in lo..=hi {
-                if self.files[i].name != PARENT_KEY {
-                    selected.insert(self.files[i].key().to_string());
+            for file in &self.files[lo..=hi] {
+                if file.name != PARENT_KEY {
+                    selected.insert(file.key().to_string());
                 }
             }
         }

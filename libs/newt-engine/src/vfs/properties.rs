@@ -1,6 +1,6 @@
 //! VFS property sheets: a generic, schema-driven surface for per-VFS
 //! extras (S3 ACLs / user metadata, xattrs, …) that the fixed
-//! `VfsMetadata` cannot express. See DESIGN_VFS_PROPERTY_SHEETS.md.
+//! `VfsMetadata` cannot express. See design_docs/done/DESIGN_VFS_PROPERTY_SHEETS.md.
 //!
 //! The same types serve two roles: a VFS emits a concrete per-path sheet
 //! (`Option` values always `Some`), and the host folds sheets across a

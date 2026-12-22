@@ -2,7 +2,7 @@
 //! custom) mounted as a VFS in a pane, instead of remoting a whole session.
 //! The sub-agent runs FS-only (`--serve-vfs`): it serves the VFS API over
 //! its local filesystem and nothing else, so it cannot mount archives or
-//! further nested agents on its end. See DESIGN_AGENT_VFS_MOUNTS.md.
+//! further nested agents on its end. See design_docs/done/DESIGN_AGENT_VFS_MOUNTS.md.
 //!
 //! The proxy side reuses `RemoteVfs` — the same `Vfs`-over-`Communicator`
 //! impl, pointed at the sub-agent connection instead of the host.
