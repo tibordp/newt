@@ -9,3 +9,7 @@ export type {
   VfsPath,
   VfsTarget,
 } from "./bindings";
+
+/// Rust sends every field of the values it pushes; the bindings make those
+/// optional that it accepts being left out, as in a file it reads.
+export const complete = <T extends object>(value: T) => value as Required<T>;

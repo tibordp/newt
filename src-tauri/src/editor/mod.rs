@@ -21,7 +21,7 @@ pub struct EditorState {
 
 /// The `update:editor` payload; see `MainWindowStateWire`.
 #[derive(Serialize, specta::Type)]
-#[specta(rename = "EditorState")]
+#[serde(rename = "EditorState")]
 pub struct EditorStateWire {
     language: String,
     word_wrap: bool,
@@ -136,7 +136,7 @@ impl<'de> CommandArg<'de, Wry> for EditorWindowContext {
 
 // Server-side state — see the same impl on `MainWindowContext`.
 impl specta::function::FunctionArg for EditorWindowContext {
-    fn to_datatype(_: &mut specta::TypeCollection) -> Option<specta::datatype::DataType> {
+    fn to_datatype(_: &mut specta::Types) -> Option<specta::datatype::DataType> {
         None
     }
 }
@@ -229,7 +229,7 @@ pub fn activate_editor_window(
             editor.set_language(lang);
         }
     });
-    app_handle.on_menu_event({
+    window.on_menu_event({
         let handler = handler.clone();
         move |_, event| handler(event.id().0.as_str())
     });

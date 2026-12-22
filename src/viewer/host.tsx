@@ -1,11 +1,7 @@
 import { createContext, useContext, useEffect, useRef } from "react";
 
-import {
-  commands,
-  type Result,
-  type TableDelimiter,
-  type VfsPath,
-} from "../lib/bindings";
+import { commands, type TableDelimiter, type VfsPath } from "../lib/bindings";
+import type { Result } from "../lib/ipc";
 import type { ViewerMode } from "./helpers";
 
 /// Where the viewer is rendered: its own window, or Quick View in the main

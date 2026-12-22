@@ -14,7 +14,6 @@ elevate-agent-copy = []
 newt-common = { path = "../newt-common" }
 newt-rpc = { path = "../newt-rpc" }
 serde = { version = "1", features = ["derive"] }
-notify = "8"
 parking_lot = "0.12"
 tokio = { version = "1", features = ["full"] }
 tokio-util = { version = "0.7", features = ["codec"] }
@@ -23,7 +22,6 @@ log = "0.4"
 bytes = { version = "1", features = ["std", "serde"] }
 futures = "0.3"
 bincode = "1.3.3"
-filetime = "0.2"
 inventory = "0.3"
 aws-config = { version = "1", features = ["behavior-version-latest"] }
 aws-sdk-s3 = "1"
@@ -47,7 +45,7 @@ serde_json = "1"
 tokio-duplex = "1.0.1"
 flate2 = "1.1.9"
 tempfile = "3.27.0"
-specta = { version = "=2.0.0-rc.22", features = ["derive", "serde_json"] }
+specta = { version = "=2.0.0-rc.28", features = ["derive", "serde_json"] }
 serde_bytes = "0.11"
 hyper = { version = "1", features = ["http1", "server", "client"] }
 clap = { version = "4", features = ["derive", "wrap_help"] }
@@ -57,7 +55,7 @@ nucleo-matcher = { version = "0.3", default-features = false, features = ["unico
 ignore = "0.4"
 percent-encoding = "2"
 clap_complete = "4"
-jiff = "0.2"
+jiff = "1"
 
 [dev-dependencies]
 serde_json = "1"
@@ -66,11 +64,11 @@ tokio = { version = "1", features = ["test-util"] }
 # A fake HTTP client standing in for S3 in the S3 writer's tests.
 aws-smithy-runtime-api = { version = "1", features = ["client"] }
 # Verifies archive-pack output (our ZipWriter) in operation tests.
-zip = "8"
+zip = "9"
 
 [target.'cfg(unix)'.dependencies]
 xattr = "1.6.1"
-expanduser = "*"
+expanduser = "1.2"
 libc = "0.2"
 nix = { version = "0.31", features = ["fs", "ioctl", "process", "socket", "term", "uio", "user"] }
 
@@ -102,6 +100,10 @@ windows = { version = "0.62", features = [
 ] }
 windows-core = "0.62"
 
+# macOS watches through FSEvents.
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+notify = "8"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 quick-xml = "0.42"
 
@@ -117,4 +119,14 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
 ] }
 core-foundation = "0.10"
 core-foundation-sys = "0.8"
-fsevent-sys = "4"
+objc2-core-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "CFArray",
+    "CFString",
+] }
+objc2-core-services = { version = "0.3", default-features = false, features = [
+    "std",
+    "FSEvents",
+    "dispatch2",
+] }
+dispatch2 = { version = "0.3", default-features = false, features = ["std"] }

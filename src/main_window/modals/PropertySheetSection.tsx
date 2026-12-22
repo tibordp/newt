@@ -22,14 +22,14 @@ type MapEditState = {
 const EMPTY_MAP_EDIT: MapEditState = { edited: {}, deleted: [], added: [] };
 
 function granteeIdentifier(g: PropertyGrantee): string {
-  if ("user" in g) return g.user.id;
-  if ("group" in g) return g.group.uri;
+  if (g.user) return g.user.id;
+  if (g.group) return g.group.uri;
   return g.email.address;
 }
 
 function granteeKind(g: PropertyGrantee): "user" | "group" | "email" {
-  if ("user" in g) return "user";
-  if ("group" in g) return "group";
+  if (g.user) return "user";
+  if (g.group) return "group";
   return "email";
 }
 
@@ -43,7 +43,7 @@ function makeGrantee(
 }
 
 function granteeLabel(g: PropertyGrantee): string {
-  if ("user" in g && g.user.display_name) {
+  if (g.user?.display_name) {
     return `${g.user.display_name} (${g.user.id})`;
   }
   return granteeIdentifier(g);
@@ -81,14 +81,14 @@ export function PropertySheetSection({
     for (const field of fields) {
       if (!field.editable) continue;
       const v = field.value;
-      if ("text" in v || "choice" in v) {
-        const original = "text" in v ? v.text.value : v.choice.value;
-        const edits = "text" in v ? textEdits : choiceEdits;
+      if (v.text || v.choice) {
+        const original = (v.text ?? v.choice).value;
+        const edits = v.text ? textEdits : choiceEdits;
         const edit = edits[field.key];
         if (edit !== undefined && edit !== original) {
           ops.push({ key: field.key, op: { set: { value: edit } } });
         }
-      } else if ("map" in v) {
+      } else if (v.map) {
         const edit = mapEdits[field.key];
         if (!edit) continue;
         const set: Record<string, string> = {};
@@ -104,7 +104,7 @@ export function PropertySheetSection({
             op: { map_patch: { set, delete: edit.deleted } },
           });
         }
-      } else if ("grants" in v) {
+      } else if (v.grants) {
         const edit = grantEdits[field.key];
         if (edit === undefined) continue;
         const grants = normalizeGrants(edit);
@@ -190,7 +190,7 @@ function FieldEditor({
   const v = field.value;
   const labelId = useId();
 
-  if ("text" in v) {
+  if (v.text) {
     const original = v.text.value;
     const mixed = original === null && !field.write_only;
     if (!field.editable) {
@@ -228,7 +228,7 @@ function FieldEditor({
     );
   }
 
-  if ("choice" in v) {
+  if (v.choice) {
     const original = v.choice.value;
     const unset = field.write_only
       ? "(keep current)"
@@ -270,7 +270,7 @@ function FieldEditor({
     );
   }
 
-  if ("map" in v) {
+  if (v.map) {
     const entries = Object.entries(v.map.entries);
     return (
       <FieldRow label={field.label} labelId={labelId} block>

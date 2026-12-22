@@ -8,21 +8,16 @@
 use std::ffi::{CStr, OsStr, c_char, c_void};
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
+use std::ptr::NonNull;
 use std::sync::OnceLock;
 
-use core_foundation::array::CFArray;
-use core_foundation::base::TCFType;
-use core_foundation::string::CFString;
-use fsevent_sys as fs;
+use dispatch2::{DispatchQueue, DispatchRetained};
+use objc2_core_foundation::{CFArray, CFString};
+use objc2_core_services as fs;
 use parking_lot::Mutex;
 use tokio::sync::oneshot;
 
 use newt_common::Error;
-
-unsafe extern "C" {
-    fn dispatch_queue_create(label: *const c_char, attr: *const c_void) -> *mut c_void;
-    fn FSEventStreamSetDispatchQueue(stream: fs::FSEventStreamRef, queue: *mut c_void);
-}
 
 /// What the stream's callback sees: the directory in both spellings
 /// (FSEvents reports paths with symlinks resolved), and who to tell.
@@ -74,11 +69,9 @@ impl Drop for Stream {
 
 /// One serial queue for every stream's callbacks, which only send on a
 /// channel.
-fn queue() -> *mut c_void {
-    static QUEUE: OnceLock<usize> = OnceLock::new();
-    *QUEUE.get_or_init(|| unsafe {
-        dispatch_queue_create(c"newt.fsevents".as_ptr(), std::ptr::null()) as usize
-    }) as *mut c_void
+fn queue() -> &'static DispatchQueue {
+    static QUEUE: OnceLock<DispatchRetained<DispatchQueue>> = OnceLock::new();
+    QUEUE.get_or_init(|| DispatchQueue::new("newt.fsevents", None))
 }
 
 /// A watch on a directory, started: it reports what happens from here on.
@@ -97,29 +90,30 @@ impl DirWatch {
             dirs: [dir.to_path_buf(), canonical],
             tx: Mutex::new(Some(tx)),
         });
-        let paths =
-            CFArray::from_CFTypes(&[CFString::new(dir.to_str().expect("VFS paths are UTF-8"))]);
-        let context = fs::FSEventStreamContext {
+        let paths = CFArray::from_retained_objects(&[CFString::from_str(
+            dir.to_str().expect("VFS paths are UTF-8"),
+        )]);
+        let mut context = fs::FSEventStreamContext {
             version: 0,
             info: Box::into_raw(watch) as *mut c_void,
             retain: None,
             release: Some(release_watch),
-            copy_description: None,
+            copyDescription: None,
         };
         let stream = unsafe {
             let stream = Stream(fs::FSEventStreamCreate(
-                std::ptr::null_mut(),
-                callback,
-                &context,
-                paths.as_concrete_TypeRef() as fs::core_foundation::CFArrayRef,
+                None,
+                Some(callback),
+                &mut context,
+                paths.as_opaque(),
                 fs::kFSEventStreamEventIdSinceNow,
                 0.0,
                 fs::kFSEventStreamCreateFlagFileEvents
                     | fs::kFSEventStreamCreateFlagNoDefer
                     | fs::kFSEventStreamCreateFlagWatchRoot,
             ));
-            FSEventStreamSetDispatchQueue(stream.0, queue());
-            if fs::FSEventStreamStart(stream.0) == 0 {
+            fs::FSEventStreamSetDispatchQueue(stream.0, Some(queue()));
+            if !fs::FSEventStreamStart(stream.0) {
                 return Err(Error::custom(format!(
                     "Couldn't watch {} for changes",
                     dir.display()
@@ -138,17 +132,17 @@ impl DirWatch {
     }
 }
 
-extern "C" fn release_watch(info: *const c_void) {
+unsafe extern "C-unwind" fn release_watch(info: *const c_void) {
     drop(unsafe { Box::from_raw(info as *mut Watch) });
 }
 
-extern "C" fn callback(
-    _stream: fs::FSEventStreamRef,
+unsafe extern "C-unwind" fn callback(
+    _stream: fs::ConstFSEventStreamRef,
     info: *mut c_void,
     count: usize,
-    paths: *mut c_void,
-    flags: *const fs::FSEventStreamEventFlags,
-    _ids: *const fs::FSEventStreamEventId,
+    paths: NonNull<c_void>,
+    flags: NonNull<fs::FSEventStreamEventFlags>,
+    _ids: NonNull<fs::FSEventStreamEventId>,
 ) {
     // SAFETY: `info` is the `Watch` the stream was made with, alive until
     // `release_watch`; without `kFSEventStreamCreateFlagUseCFTypes`, `paths`
@@ -156,8 +150,8 @@ extern "C" fn callback(
     let (watch, paths, flags) = unsafe {
         (
             &*(info as *const Watch),
-            std::slice::from_raw_parts(paths as *const *const c_char, count),
-            std::slice::from_raw_parts(flags, count),
+            std::slice::from_raw_parts(paths.as_ptr() as *const *const c_char, count),
+            std::slice::from_raw_parts(flags.as_ptr(), count),
         )
     };
     let concerned = paths.iter().zip(flags).any(|(&path, &flags)| {

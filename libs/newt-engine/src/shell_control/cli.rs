@@ -866,7 +866,9 @@ fn ls_time(seconds: i64, now: jiff::Timestamp, tz: &jiff::tz::TimeZone) -> Strin
     } else {
         "%b %e  %Y"
     };
-    time.to_zoned(tz.clone()).strftime(format).to_string()
+    time.to_zoned_datetime(tz.clone())
+        .strftime(format)
+        .to_string()
 }
 
 #[cfg(unix)]

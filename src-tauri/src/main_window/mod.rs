@@ -1187,7 +1187,7 @@ const KEYED_ARRAYS: &[KeyedArray] = &[KeyedArray {
 /// through this derive keeps the wire shape and `MainWindowState` in
 /// `bindings.ts` one and the same.
 #[derive(serde::Serialize, specta::Type)]
-#[specta(rename = "MainWindowState")]
+#[serde(rename = "MainWindowState")]
 pub struct MainWindowStateWire<'a> {
     connection_status: &'a ConnectionState,
     askpass: &'a AskpassState,
@@ -1477,7 +1477,7 @@ impl<'de> tauri::ipc::CommandArg<'de, Wry> for MainWindowContext {
 // `GlobalContext.main_windows`), not a value the frontend supplies. Tell
 // specta to skip it so it doesn't appear in the generated TS signatures.
 impl specta::function::FunctionArg for MainWindowContext {
-    fn to_datatype(_: &mut specta::TypeCollection) -> Option<specta::datatype::DataType> {
+    fn to_datatype(_: &mut specta::Types) -> Option<specta::datatype::DataType> {
         None
     }
 }
@@ -2508,11 +2508,7 @@ pub fn spawn_main_window(
 
     let prefs_handle = global_ctx.preferences().handle();
     let prefs = prefs_handle.load();
-    let theme = prefs
-        .appearance
-        .theme
-        .to_tauri_theme()
-        .or_else(crate::detect_theme);
+    let theme = prefs.appearance.theme.to_tauri_theme();
 
     let geometry = if prefs.behavior.restore_window_geometry {
         launch
@@ -2550,7 +2546,6 @@ pub fn spawn_main_window(
         None => builder.inner_size(1100.0, 800.0),
     };
     let window = builder.build()?;
-    crate::tune_webview_settings(&window);
     crate::appearance::window_built(&window, true);
 
     let ctx = MainWindowContext::new(window.clone(), launch, prefs_handle.clone());
@@ -2569,7 +2564,7 @@ pub fn spawn_main_window(
         .insert(label.clone(), ctx.clone());
 
     #[cfg(target_os = "macos")]
-    menu::setup(app_handle, &label)?;
+    menu::setup(&window)?;
 
     // Live title-bar theme updates when the user changes preferences.
     crate::spawn_theme_sync(&window, prefs_handle.clone());

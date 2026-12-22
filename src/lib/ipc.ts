@@ -5,7 +5,11 @@ import { Event } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { applyPatches, Patch } from "immer";
 
-import { commands, type File, type Result, type VfsPath } from "./bindings";
+import { commands, type File, type VfsPath } from "./bindings";
+
+/// What a generated command resolves to; its bindings spell the union out.
+export type Result<T, E> =
+  { status: "ok"; data: T } | { status: "error"; error: E };
 
 /// Settle a typed `commands.X(...)` promise into `{ ok: T } | { err: string }`.
 /// tauri-specta's generated commands return `Result<T, string>` on user

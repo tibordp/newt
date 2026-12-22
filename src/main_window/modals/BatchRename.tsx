@@ -16,6 +16,7 @@ import {
 } from "../../lib/bindings";
 import { FileIcon } from "../../lib/fileIcons";
 import { safe, tryRun } from "../../lib/ipc";
+import { complete } from "../../lib/types";
 import { usePreferences } from "../../lib/preferences";
 import { useRowHeight } from "../density";
 import type { ModalDataOf } from "./ModalContent";
@@ -70,8 +71,10 @@ function BatchRename({
 }: ModalDataOf<"batch_rename">) {
   const [find, setFind] = useState("");
   const [replace, setReplace] = useState("");
-  const [caseSensitive, setCaseSensitive] = useState(defaults.case_sensitive);
-  const [keepCase, setKeepCase] = useState(defaults.keep_case);
+  const [caseSensitive, setCaseSensitive] = useState(
+    complete(defaults).case_sensitive,
+  );
+  const [keepCase, setKeepCase] = useState(complete(defaults).keep_case);
   const rule: Rule = {
     find,
     replace,

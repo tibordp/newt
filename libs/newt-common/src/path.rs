@@ -560,9 +560,9 @@ impl<'de> Deserialize<'de> for PathBuf {
 }
 
 impl specta::Type for PathBuf {
-    fn inline(types: &mut specta::TypeCollection, generics: specta::Generics) -> specta::DataType {
+    fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
         // Opaque to TS — it's just a string on the wire.
-        String::inline(types, generics)
+        String::definition(types)
     }
 }
 

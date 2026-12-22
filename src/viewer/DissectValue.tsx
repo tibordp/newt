@@ -604,6 +604,7 @@ const COLOR_SPACES: Record<DissectColor["space"], string> = {
 /// depth, or the fraction; Lab in its own units, hue in degrees.
 function component(color: DissectColor, i: number): string {
   const c = color.components[i];
+  if (c === null) return "not finite";
   if (color.model === "lab") return c.toFixed(1);
   if (color.model === "hsb" && i === 0) return `${Math.round(c * 360)}°`;
   const depth = color.depth;
@@ -631,7 +632,9 @@ function ColorRows({ color }: { color: DissectColor }) {
       )}
       {color.alpha && (
         <Row label="Alpha">
-          {Number((color.alpha.value * 100).toFixed(1))}%
+          {color.alpha.value === null
+            ? "not finite"
+            : `${Number((color.alpha.value * 100).toFixed(1))}%`}
           {color.alpha.premultiplied && <Muted> (premultiplied)</Muted>}
         </Row>
       )}

@@ -332,9 +332,12 @@ mod native {
         std::fs::create_dir_all(src.join("child")).unwrap();
         std::fs::create_dir(&dst).unwrap();
         std::fs::write(src.join("child/file"), b"hello").unwrap();
-        let stamp = filetime::FileTime::from_unix_time(123456789, 123000000);
+        let stamp = std::time::UNIX_EPOCH + std::time::Duration::from_millis(123456789123);
         for dir in [&src, &src.join("child")] {
-            filetime::set_file_times(dir, stamp, stamp).unwrap();
+            let times = std::fs::FileTimes::new()
+                .set_accessed(stamp)
+                .set_modified(stamp);
+            std::fs::set_times(dir, times).unwrap();
             std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o500)).unwrap();
         }
         copy(
@@ -349,10 +352,7 @@ mod native {
         for dir in [dst.join("src"), dst.join("src/child")] {
             let meta = std::fs::metadata(&dir).unwrap();
             assert_eq!(meta.mode() & 0o777, 0o500);
-            assert_eq!(
-                filetime::FileTime::from_last_modification_time(&meta),
-                stamp
-            );
+            assert_eq!(meta.modified().unwrap(), stamp);
         }
         // Restore write access for TempDir cleanup.
         for dir in [

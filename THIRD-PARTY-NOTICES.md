@@ -190,13 +190,13 @@ OTHER DEALINGS IN THE SOFTWARE.
 
 ## Rust crates
 
-738 crates, the superset across every target platform and feature.
+710 crates, the superset across every target platform and feature.
 
   adler2 2.0.1 — 0BSD OR MIT OR Apache-2.0
       Copyright (C) Jonas Schievink <jonasschievink@gmail.com>
   aes 0.8.4 — MIT OR Apache-2.0
       Copyright (c) 2018 Artyom Pavlov
-  aes 0.9.3 — MIT OR Apache-2.0
+  aes 0.9.4 — MIT OR Apache-2.0
       Copyright (c) 2018-2024 The RustCrypto Project Developers
       Copyright (c) 2018 Artyom Pavlov
   aho-corasick 1.1.5 — Unlicense OR MIT
@@ -204,88 +204,81 @@ OTHER DEALINGS IN THE SOFTWARE.
   alloc-no-stdlib 3.0.0 — BSD-3-Clause
       Copyright (c) 2016 Dropbox, Inc.
   alloc-stdlib 0.3.0 — BSD-3-Clause
-  android_system_properties 0.1.6 — MIT OR Apache-2.0
-      Copyright 2016 Nicolas Silva
-      Copyright (c) 2013 Nicolas Silva
-  anstream 1.0.0 — MIT OR Apache-2.0
+  anstream 1.0.1 — MIT OR Apache-2.0
       Copyright (c) Individual contributors
-  anstyle 1.0.14 — MIT OR Apache-2.0
+  anstyle 1.0.15 — MIT OR Apache-2.0
       Copyright (c) Individual contributors
-  anstyle-parse 1.0.0 — MIT OR Apache-2.0
+  anstyle-parse 1.0.1 — MIT OR Apache-2.0
       Copyright (c) Individual contributors
-  anstyle-query 1.1.5 — MIT OR Apache-2.0
+  anstyle-query 1.1.6 — MIT OR Apache-2.0
       Copyright (c) Individual contributors
-  anstyle-wincon 3.0.11 — MIT OR Apache-2.0
+  anstyle-wincon 3.0.12 — MIT OR Apache-2.0
       Copyright (c) Individual contributors
-  anyhow 1.0.104 — MIT OR Apache-2.0
-  apple-native-keyring-store 1.0.2 — MIT OR Apache-2.0
+  anyhow 1.0.105 — MIT OR Apache-2.0
+  apple-native-keyring-store 1.0.3 — MIT OR Apache-2.0
       Copyright (c) 2016 keyring Developers
-  arc-swap 1.9.2 — MIT OR Apache-2.0
+  arc-swap 1.9.5 — MIT OR Apache-2.0
       Copyright (c) 2017 arc-swap developers
   arrayref 0.3.9 — BSD-2-Clause
       Copyright (c) 2015 David Roundy <roundyd@physics.oregonstate.edu>
   arrayvec 0.5.2 — MIT/Apache-2.0
       Copyright (c) Ulrik Sverdrup "bluss" 2015-2017
-  arrayvec 0.7.8 — MIT OR Apache-2.0
+  arrayvec 0.7.9 — MIT OR Apache-2.0
       Copyright (c) Ulrik Sverdrup "bluss" 2015-2023
   async-broadcast 0.7.2 — MIT OR Apache-2.0
       Copyright (c) 2020 Yoshua Wuyts
   async-channel 2.5.0 — Apache-2.0 OR MIT
-  async-compression 0.4.48 — MIT OR Apache-2.0
-      Copyright (c) 2018 the rustasync developers
-  async-executor 1.14.0 — Apache-2.0 OR MIT
-  async-io 2.6.0 — Apache-2.0 OR MIT
-  async-lock 3.4.2 — Apache-2.0 OR MIT
-  async-process 2.5.0 — Apache-2.0 OR MIT
-  async-recursion 1.1.1 — MIT OR Apache-2.0
-  async-signal 0.2.14 — Apache-2.0 OR MIT
-  async-task 4.7.1 — Apache-2.0 OR MIT
+  async-executor 1.14.1 — Apache-2.0 OR MIT
+  async-io 2.7.0 — Apache-2.0 OR MIT
+  async-lock 3.5.0 — Apache-2.0 OR MIT
+  async-process 2.6.0 — Apache-2.0 OR MIT
+  async-recursion 1.2.0 — MIT OR Apache-2.0
+  async-signal 0.2.15 — Apache-2.0 OR MIT
+  async-task 4.8.0 — Apache-2.0 OR MIT
   async-trait 0.1.92 — MIT OR Apache-2.0
-  atk 0.18.2 — MIT
-  atk-sys 0.18.2 — MIT
+  atk 0.19.0 — MIT
+  atk-sys 0.19.0 — MIT
   atomic-waker 1.1.2 — Apache-2.0 OR MIT
       Copyright (c) 2016 Alex Crichton
       Copyright (c) 2017 The Tokio Authors
-  awaitable 0.4.0 — MIT
+  awaitable 0.4.1 — MIT
       Copyright (c) 2021 Jiahao XU
   awaitable-error 0.1.0 — MIT
-  aws-config 1.12.0 — Apache-2.0
-  aws-credential-types 1.3.0 — Apache-2.0
-  aws-lc-rs 1.18.1 — ISC AND (Apache-2.0 OR ISC)
-  aws-lc-sys 0.45.0 — ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)
-  aws-runtime 1.10.0 — Apache-2.0
-  aws-sdk-s3 1.150.0 — Apache-2.0
-  aws-sdk-sso 1.113.0 — Apache-2.0
-  aws-sdk-ssooidc 1.115.0 — Apache-2.0
-  aws-sdk-sts 1.118.0 — Apache-2.0
-  aws-sigv4 1.6.0 — Apache-2.0
-  aws-smithy-async 1.3.0 — Apache-2.0
-  aws-smithy-checksums 0.65.0 — Apache-2.0
-  aws-smithy-eventstream 0.61.4 — Apache-2.0
-  aws-smithy-http 0.64.1 — Apache-2.0
-  aws-smithy-http-client 1.4.2 — Apache-2.0
-  aws-smithy-json 0.63.1 — Apache-2.0
-  aws-smithy-observability 0.3.0 — Apache-2.0
-  aws-smithy-query 0.62.1 — Apache-2.0
-  aws-smithy-runtime 1.15.0 — Apache-2.0
-  aws-smithy-runtime-api 1.18.0 — Apache-2.0
-  aws-smithy-runtime-api-macros 1.1.0 — Apache-2.0
-  aws-smithy-schema 0.2.1 — Apache-2.0
-  aws-smithy-types 1.8.1 — Apache-2.0
-  aws-smithy-xml 0.62.1 — Apache-2.0
-  aws-types 1.6.0 — Apache-2.0
+  aws-config 1.15.0 — Apache-2.0
+  aws-credential-types 1.4.0 — Apache-2.0
+  aws-lc-rs 1.20.0 — ISC AND (Apache-2.0 OR ISC)
+  aws-lc-sys 0.48.0 — ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0)
+  aws-runtime 1.12.0 — Apache-2.0
+  aws-sdk-s3 1.166.0 — Apache-2.0
+  aws-sdk-sso 1.126.0 — Apache-2.0
+  aws-sdk-ssooidc 1.128.0 — Apache-2.0
+  aws-sdk-sts 1.134.0 — Apache-2.0
+  aws-sigv4 1.7.1 — Apache-2.0
+  aws-smithy-async 1.3.1 — Apache-2.0
+  aws-smithy-checksums 0.65.2 — Apache-2.0
+  aws-smithy-eventstream 0.61.6 — Apache-2.0
+  aws-smithy-http 0.64.3 — Apache-2.0
+  aws-smithy-http-client 1.6.1 — Apache-2.0
+  aws-smithy-json 0.65.2 — Apache-2.0
+  aws-smithy-observability 0.3.1 — Apache-2.0
+  aws-smithy-query 0.64.1 — Apache-2.0
+  aws-smithy-runtime 1.17.1 — Apache-2.0
+  aws-smithy-runtime-api 1.23.0 — Apache-2.0
+  aws-smithy-runtime-api-macros 1.2.0 — Apache-2.0
+  aws-smithy-schema 1.3.1 — Apache-2.0
+  aws-smithy-types 1.10.0 — Apache-2.0
+  aws-smithy-xml 0.64.3 — Apache-2.0
+  aws-types 1.8.0 — Apache-2.0
   axum 0.8.9 — MIT
       Copyright (c) 2019 axum Contributors
   axum-core 0.5.6 — MIT
       Copyright (c) 2019–2025 axum Contributors
-  base16ct 0.2.0 — Apache-2.0 OR MIT
+  base16ct 1.0.0 — Apache-2.0 OR MIT
       Copyright (c) 2014 Steve "Sc00bz" Thomas (steve at tobtu dot com)
-      Copyright (c) 2022 The RustCrypto Project Developers
+      Copyright (c) 2022-2025 The RustCrypto Project Developers
   base64 0.13.1 — MIT/Apache-2.0
       Copyright (c) 2015 Alice Maz
   base64 0.21.7 — MIT OR Apache-2.0
-      Copyright (c) 2015 Alice Maz
-  base64 0.22.1 — MIT OR Apache-2.0
       Copyright (c) 2015 Alice Maz
   base64 0.23.1 — MIT OR Apache-2.0
       Copyright (c) 2025 Alice Maz, Marshall Pierce
@@ -295,40 +288,34 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) 2021-2025 The RustCrypto Project Developers
   bincode 1.3.3 — MIT
       Copyright (c) 2014 Ty Overby
-  bit-set 0.8.0 — Apache-2.0 OR MIT
+  bit-set 0.11.1 — Apache-2.0 OR MIT
       Copyright (c) 2023 The Rust Project Developers
-  bit-vec 0.8.0 — Apache-2.0 OR MIT
+  bit-vec 0.10.2 — Apache-2.0 OR MIT
       Copyright (c) 2023 The Rust Project Developers
-  bitflags 1.3.2 — MIT/Apache-2.0
-      Copyright (c) 2014 The Rust Project Developers
   bitflags 2.13.2 — MIT OR Apache-2.0
       Copyright (c) 2014 The Rust Project Developers
   blake2b_simd 0.5.11 — MIT
-  blake3 1.8.7 — CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception
+  blake3 1.8.9 — CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception
   block-buffer 0.10.4 — MIT OR Apache-2.0
       Copyright (c) 2018-2019 The RustCrypto Project Developers
-  block-buffer 0.12.1 — MIT OR Apache-2.0
+  block-buffer 0.12.3 — MIT OR Apache-2.0
       Copyright (c) 2018-2025 The RustCrypto Project Developers
   block-padding 0.4.2 — MIT OR Apache-2.0
       Copyright (c) 2018-2025 The RustCrypto Project Developers
   block2 0.6.2 — MIT
   blocking 1.7.0 — Apache-2.0 OR MIT
-  brotli 9.0.0 — BSD-3-Clause AND MIT
+  brotli 9.1.6 — BSD-3-Clause AND MIT
       Copyright (c) 2016 Dropbox, Inc.
       Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
-  brotli-decompressor 6.0.1 — BSD-3-Clause/MIT
+  brotli-decompressor 6.4.2 — BSD-3-Clause/MIT
       Copyright (c) 2016 Dropbox, Inc.
-  bs58 0.5.1 — MIT/Apache-2.0
-      Copyright (c) 2016 The roaring-rs developers.
-  bstr 1.13.1 — MIT OR Apache-2.0
+  bstr 1.14.0 — MIT OR Apache-2.0
       Copyright (c) 2018-2019 Andrew Gallant
-  bumpalo 3.20.3 — MIT OR Apache-2.0
+  bumpalo 3.20.4 — MIT OR Apache-2.0
       Copyright (c) 2019 Nick Fitzgerald
-  bytemuck 1.25.2 — Zlib OR Apache-2.0 OR MIT
-      Copyright (c) 2019 Daniel "Lokathor" Gee.
-  byteorder 1.5.0 — Unlicense OR MIT
+  byteorder 1.5.1 — Unlicense OR MIT
       Copyright (c) 2015 Andrew Gallant
-  bytes 1.12.1 — MIT
+  bytes 1.12.2 — MIT
       Copyright (c) 2018 Carl Lerche
   bytes-utils 0.1.4 — Apache-2.0/MIT
       Copyright (c) 2017 arc-swap developers
@@ -338,11 +325,11 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) 2014-2025 Alex Crichton and Contributors
   bzip2-sys 0.1.13+1.0.8 — MIT/Apache-2.0
       Copyright (c) 2014-2025 Alex Crichton and Contributors
-  cairo-rs 0.18.5 — MIT
-  cairo-sys-rs 0.18.2 — MIT
+  cairo-rs 0.22.11 — MIT
+  cairo-sys-rs 0.22.9 — MIT
   camino 1.2.6 — MIT OR Apache-2.0
-  cargo-platform 0.1.9 — MIT OR Apache-2.0
-  cargo_metadata 0.19.2 — MIT
+  cargo-platform 0.3.3 — MIT OR Apache-2.0
+  cargo_metadata 0.23.1 — MIT
   caseless 0.2.2 — MIT
       Copyright (c) 2017 Simon Sapin
   cbc 0.2.1 — MIT OR Apache-2.0
@@ -353,45 +340,39 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) 2017 Matthew D. Steele
   cfg-if 1.0.5 — MIT OR Apache-2.0
       Copyright (c) 2014 Alex Crichton
+  chacha20 0.10.2 — MIT OR Apache-2.0
+      Copyright (c) 2019-2026 The RustCrypto Project Developers
   chardetng 1.0.0 — Apache-2.0 OR MIT
-  chrono 0.4.45 — MIT OR Apache-2.0
-      Copyright (c) 2014, Kang Seonghoon.
   cipher 0.4.4 — MIT OR Apache-2.0
       Copyright (c) 2016-2020 RustCrypto Developers
-  cipher 0.5.2 — MIT OR Apache-2.0
+  cipher 0.5.3 — MIT OR Apache-2.0
       Copyright (c) 2016-2025 RustCrypto Developers
-  clap 4.6.7 — MIT OR Apache-2.0
+  clap 4.6.10 — MIT OR Apache-2.0
       Copyright (c) Individual contributors
-  clap_builder 4.6.7 — MIT OR Apache-2.0
+  clap_builder 4.6.10 — MIT OR Apache-2.0
       Copyright (c) Individual contributors
-  clap_complete 4.6.11 — MIT OR Apache-2.0
+  clap_complete 4.6.12 — MIT OR Apache-2.0
       Copyright (c) Individual contributors
-  clap_derive 4.6.7 — MIT OR Apache-2.0
+  clap_derive 4.6.9 — MIT OR Apache-2.0
       Copyright (c) Individual contributors
-  clap_lex 1.1.1 — MIT OR Apache-2.0
+  clap_lex 1.1.2 — MIT OR Apache-2.0
       Copyright (c) Individual contributors
   cmov 0.5.4 — Apache-2.0 OR MIT
       Copyright (c) 2022-2026 The RustCrypto Project Developers
-  colorchoice 1.0.5 — MIT OR Apache-2.0
+  colorchoice 1.0.6 — MIT OR Apache-2.0
       Copyright (c) Individual contributors
-  combine 4.6.8 — MIT
+  combine 4.6.10 — MIT
       Copyright (c) 2015 Markus Westerlind
-  compression-codecs 0.4.43 — MIT OR Apache-2.0
-      Copyright (c) 2018 the rustasync developers
-  compression-core 0.4.33 — MIT OR Apache-2.0
-      Copyright (c) 2018 the rustasync developers
-  comrak 0.55.0 — BSD-2-Clause
+  comrak 1.4.0 — BSD-2-Clause
       Copyright (c) 2017–2025, Comrak contributors
   concurrent-queue 2.5.0 — Apache-2.0 OR MIT
-  concurrent_arena 0.1.11 — MIT
+  concurrent_arena 0.1.12 — MIT
       Copyright (c) 2021 Jiahao XU
-  const-oid 0.10.2 — Apache-2.0 OR MIT
+  const-oid 0.10.3 — Apache-2.0 OR MIT
       Copyright (c) 2020-2026 The RustCrypto Project Developers
-  const-oid 0.9.6 — Apache-2.0 OR MIT
-      Copyright (c) 2020-2022 The RustCrypto Project Developers
   constant_time_eq 0.1.5 — CC0-1.0
-  constant_time_eq 0.4.2 — CC0-1.0 OR MIT-0 OR Apache-2.0
-  cookie 0.18.2 — MIT OR Apache-2.0
+  constant_time_eq 0.6.2 — CC0-1.0 OR MIT-0 OR Apache-2.0
+  cookie 0.18.4 — MIT OR Apache-2.0
       Copyright (c) 2017 Sergio Benitez
       Copyright (c) 2014 Alex Crichton
   core-foundation 0.10.1 — MIT OR Apache-2.0
@@ -410,11 +391,11 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) 2023-2026 The RustCrypto Project Developers
   cpufeatures 0.2.17 — MIT OR Apache-2.0
       Copyright (c) 2020-2025 The RustCrypto Project Developers
-  cpufeatures 0.3.1 — MIT OR Apache-2.0
+  cpufeatures 0.3.2 — MIT OR Apache-2.0
       Copyright (c) 2020-2026 The RustCrypto Project Developers
   crc-fast 1.10.0 — MIT OR Apache-2.0
       Copyright 2025 Don MacAskill
-  crc32fast 1.5.2 — MIT OR Apache-2.0
+  crc32fast 1.5.6 — MIT OR Apache-2.0
       Copyright (c) 2018 Sam Rijs, Alex Crichton and contributors
   crossbeam-channel 0.5.17 — MIT OR Apache-2.0
       Copyright (c) 2019 The Crossbeam Project Developers
@@ -424,16 +405,16 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) 2019 The Crossbeam Project Developers
   crossbeam-utils 0.8.23 — MIT OR Apache-2.0
       Copyright (c) 2019 The Crossbeam Project Developers
-  crypto-bigint 0.5.5 — Apache-2.0 OR MIT
-      Copyright (c) 2021 The RustCrypto Project Developers
+  crypto-bigint 0.7.12 — Apache-2.0 OR MIT
+      Copyright (c) 2021-2026 The RustCrypto Project Developers
   crypto-common 0.1.7 — MIT OR Apache-2.0
       Copyright (c) 2021 RustCrypto Developers
   crypto-common 0.2.2 — MIT OR Apache-2.0
       Copyright (c) 2021-2026 RustCrypto Developers
-  cssparser 0.37.0 — MPL-2.0
+  cssparser 0.38.0 — MPL-2.0
   cssparser-macros 0.7.1 — MPL-2.0
-  ctor 1.0.13 — Apache-2.0 OR MIT
-  ctutils 0.4.2 — Apache-2.0 OR MIT
+  ctor 1.0.15 — Apache-2.0 OR MIT
+  ctutils 0.4.9 — Apache-2.0 OR MIT
       Copyright (c) 2025-2026 The RustCrypto Project Developers
   darling 0.24.1 — MIT
       Copyright (c) 2017 Ted Driggs
@@ -446,14 +427,9 @@ OTHER DEALINGS IN THE SOFTWARE.
   deflate64 0.1.12 — MIT
       Copyright (c) .NET Foundation and Contributors
       Copyright (c) anatawa12 2023
-  defmt 1.1.1 — MIT OR Apache-2.0
-      Copyright (c) Ferrous Systems
-  defmt-macros 1.1.1 — MIT OR Apache-2.0
-      Copyright (c) Ferrous Systems
-  defmt-parser 1.0.0 — MIT OR Apache-2.0
-  der 0.7.10 — Apache-2.0 OR MIT
-      Copyright (c) 2020-2023 The RustCrypto Project Developers
-  deranged 0.5.8 — MIT OR Apache-2.0
+  der 0.8.3 — Apache-2.0 OR MIT
+      Copyright (c) 2020-2026 The RustCrypto Project Developers
+  deranged 0.5.9 — MIT OR Apache-2.0
       Copyright (c) 2024 Jacob Pratt et al.
   derive_destructure2 0.1.3 — MIT OR Apache-2.0
   derive_more 2.1.1 — MIT
@@ -475,24 +451,24 @@ OTHER DEALINGS IN THE SOFTWARE.
   displaydoc 0.2.7 — MIT OR Apache-2.0
   dlopen2 0.8.2 — MIT
   dlopen2_derive 0.4.3 — MIT
-  dom_query 0.28.0 — MIT
+  dom_query 0.30.1 — MIT
       Copyright (c) 2023 Mykola Humanov
   dpi 0.1.2 — Apache-2.0 AND MIT
-  drag 2.1.1 — Apache-2.0 OR MIT
+  drag 2.2.0 — Apache-2.0 OR MIT
       Copyright (c) 2023 - Present CrabNebula Ltd.
   dtoa 1.0.11 — MIT OR Apache-2.0
   dtoa-short 0.3.5 — MPL-2.0
   dunce 1.0.5 — CC0-1.0 OR MIT-0 OR Apache-2.0
   dyn-clone 1.0.20 — MIT OR Apache-2.0
-  ecdsa 0.16.9 — Apache-2.0 OR MIT
-      Copyright (c) 2018-2022 RustCrypto Developers
-  either 1.18.0 — MIT OR Apache-2.0
+  ecdsa 0.17.1 — Apache-2.0 OR MIT
+      Copyright (c) 2018-2026 RustCrypto Developers
+  either 1.19.0 — MIT OR Apache-2.0
       Copyright (c) 2015
-  elliptic-curve 0.13.8 — Apache-2.0 OR MIT
-      Copyright (c) 2020-2022 RustCrypto Developers
+  elliptic-curve 0.14.3 — Apache-2.0 OR MIT
+      Copyright (c) 2020-2026 RustCrypto Developers
   embed_plist 1.2.2 — MIT OR Apache-2.0
       Copyright (c) 2020 Nikolai Vazquez
-  encoding_rs 0.8.42 — (Apache-2.0 OR MIT) AND BSD-3-Clause
+  encoding_rs 0.8.44 — (Apache-2.0 OR MIT) AND BSD-3-Clause
   endi 1.1.1 — MIT
   enumflags2 0.7.12 — MIT OR Apache-2.0
       Copyright (c) 2017-2023 Maik Klein, Maja Kądziołka
@@ -500,22 +476,24 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) 2017 Maik Klein
   env_logger 0.10.2 — MIT OR Apache-2.0
       Copyright (c) Individual contributors
-  equivalent 1.0.2 — Apache-2.0 OR MIT
+  equivalent 1.0.3 — Apache-2.0 OR MIT
       Copyright (c) 2016--2023
-  erased-serde 0.4.10 — MIT OR Apache-2.0
-  errno 0.3.14 — MIT OR Apache-2.0
+  erased-serde 0.4.12 — MIT OR Apache-2.0
+  errno 0.3.15 — MIT OR Apache-2.0
       Copyright (c) 2014 Chris Wong
   event-listener 5.4.2 — Apache-2.0 OR MIT
   event-listener-strategy 0.5.4 — Apache-2.0 OR MIT
   expanduser 1.2.2 — CC-PDDC
   fastrand 2.5.0 — Apache-2.0 OR MIT
   fdeflate 0.3.7 — MIT OR Apache-2.0
-  ff 0.13.1 — MIT/Apache-2.0
+  fearless_simd 1.4.0 — Apache-2.0 OR MIT
+      Copyright (c) 2018 Raph Levien
+  fearless_simd_macros 0.1.0 — Apache-2.0 OR MIT
+      Copyright (c) 2026 The Fearless SIMD authors
+  ff 0.14.0 — MIT/Apache-2.0
       Copyright (c) 2017 Sean Bowe
-  field-offset 0.3.6 — MIT OR Apache-2.0
+  field-offset 0.3.7 — MIT OR Apache-2.0
       Copyright (c) 2016-2021 Diggory Blake, and other contributors.
-  filetime 0.2.29 — MIT/Apache-2.0
-      Copyright (c) 2014 Alex Crichton
   fillyfoal 0.1.0 — GPL-3.0-or-later, incorporating MIT, Zlib, BSD-3-Clause, ISC, BSD-2-Clause, Apache-2.0
       Copyright (C) 2026 Tibor Djurica Potpara
       Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
@@ -548,9 +526,9 @@ OTHER DEALINGS IN THE SOFTWARE.
   fillyfoal-security 0.1.0 — GPL-3.0-or-later
   fillyfoal-system 0.1.0 — GPL-3.0-or-later
   fillyfoal-text 0.1.0 — GPL-3.0-or-later
-  finl_unicode 1.5.0 — (MIT OR Apache-2.0) AND Unicode-DFS-2016
+  finl_unicode 1.5.1 — (MIT OR Apache-2.0) AND Unicode-DFS-2016
       Copyright © 1991-2023 Unicode, Inc.
-  flate2 1.1.10 — MIT OR Apache-2.0
+  flate2 1.1.11 — MIT OR Apache-2.0
       Copyright (c) 2014-2026 Alex Crichton
   fnv 1.0.7 — Apache-2.0 / MIT
       Copyright (c) 2017 Contributors
@@ -562,10 +540,8 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) 2017 The foreign-types Developers
   foreign-types-shared 0.3.1 — MIT/Apache-2.0
       Copyright (c) 2017 The foreign-types Developers
-  form_urlencoded 1.2.2 — MIT OR Apache-2.0
+  form_urlencoded 1.2.3 — MIT OR Apache-2.0
       Copyright (c) 2013-2016 The rust-url developers
-  fsevent-sys 4.1.0 — MIT
-      Copyright (c) 2015 Pierre Baillet
   futures 0.3.34 — MIT OR Apache-2.0
       Copyright (c) 2016 Alex Crichton
       Copyright (c) 2017 The Tokio Authors
@@ -581,7 +557,7 @@ OTHER DEALINGS IN THE SOFTWARE.
   futures-io 0.3.34 — MIT OR Apache-2.0
       Copyright (c) 2016 Alex Crichton
       Copyright (c) 2017 The Tokio Authors
-  futures-lite 2.6.1 — Apache-2.0 OR MIT
+  futures-lite 2.7.0 — Apache-2.0 OR MIT
       Copyright (c) 2016 Alex Crichton
       Copyright (c) 2017 The Tokio Authors
   futures-macro 0.3.34 — MIT OR Apache-2.0
@@ -596,13 +572,13 @@ OTHER DEALINGS IN THE SOFTWARE.
   futures-util 0.3.34 — MIT OR Apache-2.0
       Copyright (c) 2016 Alex Crichton
       Copyright (c) 2017 The Tokio Authors
-  gdk 0.18.2 — MIT
-  gdk-pixbuf 0.18.5 — MIT
-  gdk-pixbuf-sys 0.18.0 — MIT
-  gdk-sys 0.18.2 — MIT
-  gdkwayland-sys 0.18.2 — MIT
-  gdkx11 0.18.2 — MIT
-  gdkx11-sys 0.18.2 — MIT
+  gdk 0.19.0 — MIT
+  gdk-pixbuf 0.22.11 — MIT
+  gdk-pixbuf-sys 0.22.9 — MIT
+  gdk-sys 0.19.0 — MIT
+  gdkwayland-sys 0.19.0 — MIT
+  gdkx11 0.19.0 — MIT
+  gdkx11-sys 0.19.0 — MIT
   generic-array 0.14.7 — MIT
       Copyright (c) 2015 Bartłomiej Kamiński
   getrandom 0.1.16 — MIT OR Apache-2.0
@@ -614,33 +590,29 @@ OTHER DEALINGS IN THE SOFTWARE.
   getrandom 0.3.4 — MIT OR Apache-2.0
       Copyright (c) 2018-2025 The rust-random Project Developers
       Copyright (c) 2014 The Rust Project Developers
-  getrandom 0.4.3 — MIT OR Apache-2.0
+  getrandom 0.4.4 — MIT OR Apache-2.0
       Copyright (c) 2018-2026 The rust-random Project Developers
       Copyright (c) 2014 The Rust Project Developers
-  gio 0.18.4 — MIT
-  gio-sys 0.18.1 — MIT
-  glib 0.18.5 — MIT
-  glib-macros 0.18.5 — MIT
-  glib-sys 0.18.1 — MIT
+  gio 0.22.11 — MIT
+  gio-sys 0.22.11 — MIT
+  glib 0.22.11 — MIT
+  glib-macros 0.22.11 — MIT
+  glib-sys 0.22.11 — MIT
   glob 0.3.4 — MIT OR Apache-2.0
       Copyright (c) 2014 The Rust Project Developers
-  globset 0.4.20 — Unlicense OR MIT
+  globset 0.4.22 — Unlicense OR MIT
       Copyright (c) 2015 Andrew Gallant
-  gobject-sys 0.18.0 — MIT
-  group 0.13.0 — MIT/Apache-2.0
-  gtk 0.18.2 — MIT
-  gtk-sys 0.18.2 — MIT
-  gtk3-macros 0.18.2 — MIT
-  h2 0.3.27 — MIT
-      Copyright (c) 2017 h2 authors
-  h2 0.4.19 — MIT
+  gobject-sys 0.22.9 — MIT
+  group 0.14.0 — MIT/Apache-2.0
+  gtk 0.19.0 — MIT
+  gtk-sys 0.19.0 — MIT
+  gtk3-macros 0.19.0 — MIT
+  h2 0.4.21 — MIT
       Copyright (c) 2017 h2 authors
   hashbrown 0.12.3 — MIT OR Apache-2.0
       Copyright (c) 2016 Amanieu d'Antras
-  hashbrown 0.17.1 — MIT OR Apache-2.0
+  hashbrown 0.17.2 — MIT OR Apache-2.0
       Copyright (c) 2016 Amanieu d'Antras
-  heck 0.4.1 — MIT OR Apache-2.0
-      Copyright (c) 2015 The Rust Project Developers
   heck 0.5.0 — MIT OR Apache-2.0
       Copyright (c) 2015 The Rust Project Developers
   hermit-abi 0.5.3 — MIT OR Apache-2.0
@@ -650,76 +622,61 @@ OTHER DEALINGS IN THE SOFTWARE.
   hkdf 0.13.0 — MIT OR Apache-2.0
       Copyright (c) 2015-2018 Vlad Filippov
       Copyright (c) 2018-2021 RustCrypto Developers
-  hmac 0.12.1 — MIT OR Apache-2.0
-      Copyright (c) 2017 Artyom Pavlov
   hmac 0.13.0 — MIT OR Apache-2.0
       Copyright (c) 2017 Artyom Pavlov
-  html5ever 0.39.0 — MIT OR Apache-2.0
+  html5ever 0.40.1 — MIT OR Apache-2.0
       Copyright (c) 2014 The html5ever Project Developers
-  http 0.2.12 — MIT OR Apache-2.0
+  http 1.6.0 — MIT OR Apache-2.0
       Copyright (c) 2017 http-rs authors
-  http 1.5.0 — MIT OR Apache-2.0
-      Copyright (c) 2017 http-rs authors
-  http-body 0.4.6 — MIT
-      Copyright (c) 2019 Hyper Contributors
   http-body 1.1.0 — MIT
       Copyright (c) 2019-2026 Sean McArthur & Hyper Contributors
   http-body-util 0.1.5 — MIT
       Copyright (c) 2019-2026 Sean McArthur & Hyper Contributors
   httparse 1.10.1 — MIT OR Apache-2.0
       Copyright (c) 2015-2025 Sean McArthur
-  httpdate 1.0.3 — MIT OR Apache-2.0
+  httpdate 1.0.4 — MIT OR Apache-2.0
       Copyright (c) 2016 Pyfisch
   humantime 2.4.0 — MIT OR Apache-2.0
       Copyright (c) 2016 The humantime Developers
       Copyright (c) 2016 Pyfisch
       Copyright © 2005-2013 Rich Felker
-  hybrid-array 0.4.15 — MIT OR Apache-2.0
+  hybrid-array 0.4.16 — MIT OR Apache-2.0
       Copyright (c) 2022-2026 The RustCrypto Project Developers
-  hyper 0.14.32 — MIT
-      Copyright (c) 2014-2021 Sean McArthur
-  hyper 1.11.1 — MIT
+  hyper 1.13.1 — MIT
       Copyright (c) 2014-2026 Sean McArthur
-  hyper-rustls 0.24.2 — Apache-2.0 OR ISC OR MIT
+  hyper-rustls 0.27.11 — Apache-2.0 OR ISC OR MIT
       Copyright (c) 2016, Joseph Birr-Pixton <jpixton@gmail.com>
       Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
-  hyper-rustls 0.27.10 — Apache-2.0 OR ISC OR MIT
-      Copyright (c) 2016, Joseph Birr-Pixton <jpixton@gmail.com>
-      Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
-  hyper-util 0.1.21 — MIT
+  hyper-util 0.1.22 — MIT
       Copyright (c) 2023-2025 Sean McArthur
-  iana-time-zone 0.1.65 — MIT OR Apache-2.0
-      Copyright (c) 2020 Andrew D. Straw
-  iana-time-zone-haiku 0.1.2 — MIT OR Apache-2.0
-      Copyright (c) 2020 Andrew D. Straw
-  ico 0.5.0 — MIT
+  ico 0.6.0 — MIT
       Copyright (c) 2018 Matthew D. Steele
-  icu_collections 2.3.0 — Unicode-3.0
+  icu_collections 2.4.0 — Unicode-3.0
       Copyright © 2020-2024 Unicode, Inc.
-  icu_locale_core 2.3.0 — Unicode-3.0
+  icu_locale_core 2.4.0 — Unicode-3.0
       Copyright © 2020-2024 Unicode, Inc.
-  icu_normalizer 2.3.0 — Unicode-3.0
+  icu_normalizer 2.4.0 — Unicode-3.0
       Copyright © 2020-2024 Unicode, Inc.
-  icu_normalizer_data 2.3.0 — Unicode-3.0
+  icu_normalizer_data 2.4.0 — Unicode-3.0
       Copyright © 2020-2024 Unicode, Inc.
-  icu_properties 2.3.0 — Unicode-3.0
+  icu_properties 2.4.0 — Unicode-3.0
       Copyright © 2020-2024 Unicode, Inc.
-  icu_properties_data 2.3.0 — Unicode-3.0
+  icu_properties_data 2.4.0 — Unicode-3.0
       Copyright © 2020-2024 Unicode, Inc.
-  icu_provider 2.3.1 — Unicode-3.0
+  icu_provider 2.4.0 — Unicode-3.0
       Copyright © 2020-2024 Unicode, Inc.
   ident_case 1.0.1 — MIT/Apache-2.0
   idna 1.1.0 — MIT OR Apache-2.0
       Copyright (c) 2013-2025 The rust-url developers
   idna_adapter 1.2.2 — Apache-2.0 OR MIT
       Copyright (c) The rust-url developers
-  ignore 0.4.33 — Unlicense OR MIT
+  ignore 0.4.35 — Unlicense OR MIT
       Copyright (c) 2015 Andrew Gallant
   iluvatar 0.7.0 — MIT OR Apache-2.0
       Copyright (c) 2025 iluvatar contributors
   indexmap 1.9.3 — Apache-2.0 OR MIT
       Copyright (c) 2016--2017
-  indexmap 2.14.2 — Apache-2.0 OR MIT
+  indexmap 2.15.0 — Apache-2.0 OR MIT
       Copyright (c) 2016--2017
   infer 0.22.0 — MIT
       Copyright (c) 2019 Bojan
@@ -731,11 +688,11 @@ OTHER DEALINGS IN THE SOFTWARE.
   inout 0.1.4 — MIT OR Apache-2.0
       Copyright (c) 2022 The RustCrypto Project Developers
       Copyright (c) 2022 Artyom Pavlov
-  inout 0.2.2 — MIT OR Apache-2.0
+  inout 0.2.6 — MIT OR Apache-2.0
       Copyright (c) 2022-2025 The RustCrypto Project Developers
       Copyright (c) 2022 Artyom Pavlov
-  inventory 0.3.24 — MIT OR Apache-2.0
-  ipnet 2.12.2 — MIT OR Apache-2.0
+  inventory 0.3.27 — MIT OR Apache-2.0
+  ipnet 2.12.3 — MIT OR Apache-2.0
       Copyright 2017 Juniper Networks, Inc.
   is-docker 0.2.0 — MIT
       Copyright (c) 2023 Sean Larkin
@@ -745,23 +702,21 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) 2023 Sean Larkin
   is_terminal_polyfill 1.70.2 — MIT OR Apache-2.0
       Copyright (c) Individual contributors
-  itoa 1.0.18 — MIT OR Apache-2.0
-  javascriptcore-rs 1.1.2 — MIT
+  itoa 1.0.19 — MIT OR Apache-2.0
+  javascriptcore-rs 2.1.0 — MIT
       Copyright (c) 2013-2021, The Gtk-rs Project Developers.
       Copyright (c) 2021, Tauri Programme within The Commons Conservancy.
-  javascriptcore-rs-sys 1.1.1 — MIT
+  javascriptcore-rs-sys 2.1.0 — MIT
       Copyright (c) 2013-2017, The Gtk-rs Project Developers.
-  jetscii 0.5.3 — MIT OR Apache-2.0
-      Copyright (c) 2015-2018 Jake Goulding
-  jiff 0.2.37 — Unlicense OR MIT
+  jiff 1.1.1 — Unlicense OR MIT
       Copyright (c) 2015 Andrew Gallant
-  jiff-core 0.1.1 — Unlicense OR MIT
+  jiff-core 1.1.1 — Unlicense OR MIT
       Copyright (c) 2015 Andrew Gallant
-  jiff-static 0.2.37 — Unlicense OR MIT
+  jiff-static 1.1.1 — Unlicense OR MIT
       Copyright (c) 2015 Andrew Gallant
-  jiff-tzdb 0.1.8 — Unlicense OR MIT
+  jiff-tzdb 1.0.0 — Unlicense OR MIT
       Copyright (c) 2015 Andrew Gallant
-  jiff-tzdb-platform 0.1.3 — Unlicense OR MIT
+  jiff-tzdb-platform 1.0.0 — Unlicense OR MIT
       Copyright (c) 2015 Andrew Gallant
   jni 0.21.1 — MIT/Apache-2.0
       Copyright (c) 2016 Prevoty, Inc. and jni-rs contributors
@@ -770,56 +725,58 @@ OTHER DEALINGS IN THE SOFTWARE.
   jni-sys 0.4.1 — MIT OR Apache-2.0
       Copyright (c) 2015 The rust-jni-sys Developers
   jni-sys-macros 0.4.1 — MIT OR Apache-2.0
-  js-sys 0.3.106 — MIT OR Apache-2.0
+  js-sys 0.3.107 — MIT OR Apache-2.0
       Copyright (c) 2014 Alex Crichton
-  json-patch 4.2.0 — MIT/Apache-2.0
+  json-patch 5.0.0 — MIT/Apache-2.0
       Copyright (c) 2017 Ivan Dubrov
-  jsonptr 0.7.1 — MIT OR Apache-2.0
+  jsonptr 0.8.2 — MIT OR Apache-2.0
       Copyright (c) 2022 Chance Dinkins
-  kamadak-exif 0.6.1 — BSD-2-Clause
+  kamadak-exif 0.6.2 — BSD-2-Clause
       Copyright (c) 2016-2023 KAMADA Ken'ichi.
   keyboard-types 0.8.3 — MIT OR Apache-2.0
       Copyright (c) 2017 Pyfisch
   keyring 4.2.0 — MIT OR Apache-2.0
       Copyright (c) 2016 keyring Developers
-  keyring-core 1.0.0 — MIT OR Apache-2.0
+  keyring-core 1.1.0 — MIT OR Apache-2.0
       Copyright (c) 2016 keyring Developers
   kqueue 1.2.1 — MIT
       Copyright (c) 2016 William Orr <will@worrbase.com>
   kqueue-sys 1.1.2 — MIT
       Copyright (c) 2016 William Orr <will@worrbase.com>
-  lazy_static 1.5.0 — MIT OR Apache-2.0
-      Copyright (c) 2010 The Rust Project Developers
-  libappindicator 0.9.0 — Apache-2.0 OR MIT
+  lazy_static 1.5.1 — MIT OR Apache-2.0
+  libappindicator 0.10.0 — Apache-2.0 OR MIT
       Copyright (c) 2017-2021 qDot
       Copyright (c) 2021 Tauri Apps Contributors
-  libappindicator-sys 0.9.0 — Apache-2.0 OR MIT
-  libbz2-rs-sys 0.2.5 — bzip2-1.0.6
+  libappindicator-sys 0.10.0 — Apache-2.0 OR MIT
+  libbz2-rs-sys 0.2.8 — bzip2-1.0.6
       Copyright (C) 1996-2021 Julian R Seward.
       Copyright (C) 2019-2020 Federico Mena Quintero
       Copyright (C) 2021 Micah Snyder
-  libc 0.2.189 — MIT OR Apache-2.0
+  libc 0.2.192 — MIT OR Apache-2.0
       Copyright (c) The Rust Project Developers
   libdbus-sys 0.2.7 — Apache-2.0/MIT
       Copyright (c) 2014-2018 David Henningsson <diwic@ubuntu.com> and other contributors
-  libloading 0.7.4 — ISC
+  libloading 0.9.1 — ISC
       Copyright © 2015, Simonas Kazlauskas
   libredox 0.1.25 — MIT
       Copyright (c) 2023 4lDO2
+  link-section 0.19.5 — Apache-2.0 OR MIT
   linux-raw-sys 0.12.1 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
   litemap 0.8.3 — Unicode-3.0
       Copyright © 2020-2024 Unicode, Inc.
   lock_api 0.4.14 — MIT OR Apache-2.0
       Copyright (c) 2016 The Rust Project Developers
-  log 0.4.34 — MIT OR Apache-2.0
+  lock_api 0.5.0 — MIT OR Apache-2.0
+      Copyright (c) 2016 The Rust Project Developers
+  log 0.4.35 — MIT OR Apache-2.0
       Copyright (c) 2014 The Rust Project Developers
   lru 0.18.5 — MIT
       Copyright (c) 2016 Jerome Froelich
   lzma-sys 0.1.20 — MIT/Apache-2.0
       Copyright (c) 2016 Alex Crichton
-  mac-notification-sys 0.6.15 — MIT/Apache-2.0
+  mac-notification-sys 0.6.16 — MIT/Apache-2.0
   malloc_buf 0.0.6 — MIT
-  markup5ever 0.39.0 — MIT OR Apache-2.0
+  markup5ever 0.40.0 — MIT OR Apache-2.0
       Copyright (c) 2014 The html5ever Project Developers
   matchit 0.8.4 — MIT AND BSD-3-Clause
       Copyright (c) 2022 Ibraheem Ahmed
@@ -829,12 +786,14 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) 2016 Artyom Pavlov
       Copyright (c) 2009-2013 Mozilla Foundation
       Copyright (c) 2006-2009 Graydon Hoare
-  memchr 2.8.3 — Unlicense OR MIT
+  memchr 2.8.4 — Unlicense OR MIT
       Copyright (c) 2015 Andrew Gallant
+  memchr-n 0.1.10 — MIT OR Apache-2.0
+      Copyright (c) 2026 Zachary Dremann
   memo-map 0.3.4 — Apache-2.0
   memoffset 0.9.1 — MIT
       Copyright (c) 2017 Gilad Naaman
-  mime 0.3.17 — MIT OR Apache-2.0
+  mime 0.3.18 — MIT OR Apache-2.0
       Copyright (c) 2014 Sean McArthur
   mime_guess 2.0.5 — MIT
       Copyright (c) 2015 Austin Bonander
@@ -851,9 +810,9 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) 2017 Frommi
       Copyright (c) 2017-2024 oyvindln
       Copyright (c) 2020 Frommi
-  mio 1.2.3 — MIT
+  mio 1.2.6 — MIT
       Copyright (c) 2014 Carl Lerche and other MIO contributors
-  muda 0.20.0 — Apache-2.0 OR MIT
+  muda 0.22.3 — Apache-2.0 OR MIT
       Copyright (c) 2022-2022 Tauri Programme within The Commons Conservancy
   multiversion_no_op 1.0.0 — Apache-2.0 OR MIT
   mutate_once 0.1.2 — BSD-2-Clause
@@ -863,14 +822,14 @@ OTHER DEALINGS IN THE SOFTWARE.
   ndk-sys 0.6.0+11769913 — MIT OR Apache-2.0
   new_debug_unreachable 1.0.6 — MIT
       Copyright (c) 2015 Jonathan Reem
-  nix 0.31.3 — MIT
+  nix 0.31.4 — MIT
       Copyright (c) 2015 Carl Lerche + nix-rust Authors
   normpath 1.5.2 — MIT OR Apache-2.0
       Copyright (c) 2020 dylni (https://github.com/dylni)
-  notify 8.2.0 — CC0-1.0
-  notify-rust 4.18.2 — MIT OR Apache-2.0
+  notify 8.2.2 — CC0-1.0
+  notify-rust 4.19.1 — MIT OR Apache-2.0
       Copyright (c) 2017 Hendrik Sollich
-  notify-types 2.1.0 — MIT OR Apache-2.0
+  notify-types 2.3.1 — MIT OR Apache-2.0
       Copyright (c) 2023 Notify Contributors
   nucleo-matcher 0.3.1 — MPL-2.0
   num 0.4.3 — MIT OR Apache-2.0
@@ -897,7 +856,7 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) 2018, Daniel Wagner-Hall
   objc 0.2.7 — MIT
       Copyright (c) Steven Sheldon
-  objc2 0.6.4 — MIT
+  objc2 0.6.5 — MIT
   objc2-app-kit 0.3.2 — Zlib OR Apache-2.0 OR MIT
   objc2-cloud-kit 0.3.2 — Zlib OR Apache-2.0 OR MIT
   objc2-core-data 0.3.2 — Zlib OR Apache-2.0 OR MIT
@@ -905,6 +864,7 @@ OTHER DEALINGS IN THE SOFTWARE.
   objc2-core-graphics 0.3.2 — Zlib OR Apache-2.0 OR MIT
   objc2-core-image 0.3.2 — Zlib OR Apache-2.0 OR MIT
   objc2-core-location 0.3.2 — Zlib OR Apache-2.0 OR MIT
+  objc2-core-services 0.3.2 — Zlib OR Apache-2.0 OR MIT
   objc2-core-text 0.3.2 — Zlib OR Apache-2.0 OR MIT
   objc2-core-video 0.3.2 — Zlib OR Apache-2.0 OR MIT
   objc2-encode 4.1.0 — MIT
@@ -919,32 +879,36 @@ OTHER DEALINGS IN THE SOFTWARE.
   once_cell 1.21.4 — MIT OR Apache-2.0
   once_cell_polyfill 1.70.2 — MIT OR Apache-2.0
       Copyright (c) Individual contributors
-  open 5.4.4 — MIT
+  open 5.4.5 — MIT
       Copyright © `2015` `Sebastian Thiel`
   opener 0.8.5 — MIT OR Apache-2.0
-  openssh-sftp-client 0.15.9 — MIT
+  openssh-sftp-client 0.15.12 — MIT
       Copyright (c) 2021 Jiahao XU
-  openssh-sftp-client-lowlevel 0.7.2 — MIT
+  openssh-sftp-client-lowlevel 0.7.4 — MIT
       Copyright (c) 2021 Jiahao XU
   openssh-sftp-error 0.5.1 — MIT
       Copyright (c) 2021 Jiahao XU
-  openssh-sftp-protocol 0.24.2 — MIT
+  openssh-sftp-protocol 0.26.1 — MIT
       Copyright (c) 2021 Jiahao XU
   openssh-sftp-protocol-error 0.1.1 — MIT
-  openssl-probe 0.2.1 — MIT OR Apache-2.0
+  openssl-probe 0.2.2 — MIT OR Apache-2.0
       Copyright (c) 2014 Alex Crichton
   option-ext 0.2.0 — MPL-2.0
-  ordered-stream 0.2.0 — MIT OR Apache-2.0
-  os_pipe 1.2.3 — MIT
+  ordered-stream 0.2.1 — MIT OR Apache-2.0
+  os_pipe 1.2.4 — MIT
   outref 0.5.2 — MIT
       Copyright (c) 2022 Nugine
-  p256 0.13.2 — Apache-2.0 OR MIT
-      Copyright (c) 2020-2023 RustCrypto Developers
-  pango 0.18.3 — MIT
-  pango-sys 0.18.0 — MIT
+  p256 0.14.0 — Apache-2.0 OR MIT
+      Copyright (c) 2020-2026 RustCrypto Developers
+  pango 0.22.9 — MIT
+  pango-sys 0.22.11 — MIT
   parking 2.2.1 — Apache-2.0 OR MIT
       Copyright 2014-2020 The Rust Project Developers
   parking_lot 0.12.5 — MIT OR Apache-2.0
+      Copyright (c) 2016 The Rust Project Developers
+  parking_lot 0.13.0 — MIT OR Apache-2.0
+      Copyright (c) 2016 The Rust Project Developers
+  parking_lot_core 0.10.0 — MIT OR Apache-2.0
       Copyright (c) 2016 The Rust Project Developers
   parking_lot_core 0.9.12 — MIT OR Apache-2.0
       Copyright (c) 2016 The Rust Project Developers
@@ -952,73 +916,56 @@ OTHER DEALINGS IN THE SOFTWARE.
   pbkdf2 0.13.0 — MIT OR Apache-2.0
       Copyright (c) 2017 Artyom Pavlov
       Copyright (c) 2018-2023 The RustCrypto Project Developers
-  pem-rfc7468 0.7.0 — Apache-2.0 OR MIT
-      Copyright (c) 2021 The RustCrypto Project Developers
+  pem-rfc7468 1.0.0 — Apache-2.0 OR MIT
+      Copyright (c) 2021-2025 The RustCrypto Project Developers
   percent-encoding 2.3.2 — MIT OR Apache-2.0
       Copyright (c) 2013-2025 The rust-url developers
-  phf 0.13.1 — MIT
+  phf 0.14.0 — MIT
       Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
-  phf_generator 0.13.1 — MIT
+  phf_generator 0.14.0 — MIT
       Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
-  phf_macros 0.13.1 — MIT
+  phf_macros 0.14.0 — MIT
       Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
-  phf_shared 0.13.1 — MIT
+  phf_shared 0.14.0 — MIT
       Copyright (c) 2014-2022 Steven Fackler, Yuki Okushi
-  pin-project 1.1.13 — Apache-2.0 OR MIT
-  pin-project-internal 1.1.13 — Apache-2.0 OR MIT
-  pin-project-lite 0.2.17 — Apache-2.0 OR MIT
-  pin-utils 0.1.0 — MIT OR Apache-2.0
-      Copyright (c) 2018 The pin-utils authors
+  pin-project 1.2.0 — Apache-2.0 OR MIT
+  pin-project-internal 1.2.0 — Apache-2.0 OR MIT
+  pin-project-lite 0.2.19 — Apache-2.0 OR MIT
   piper 0.2.5 — MIT OR Apache-2.0
-  pkcs8 0.10.2 — Apache-2.0 OR MIT
-      Copyright (c) 2020-2023 The RustCrypto Project Developers
-  plist 1.10.1 — MIT
+  pkcs8 0.11.0 — Apache-2.0 OR MIT
+      Copyright (c) 2020-2026 The RustCrypto Project Developers
+  plist 1.11.0 — MIT
       Copyright (c) 2015 Edward Barnard
-  png 0.17.16 — MIT OR Apache-2.0
-      Copyright (c) 2015 nwin
   png 0.18.1 — MIT OR Apache-2.0
       Copyright (c) 2015 nwin
-  polling 3.11.0 — Apache-2.0 OR MIT
+  polling 3.12.0 — Apache-2.0 OR MIT
   portable-atomic 1.15.0 — Apache-2.0 OR MIT
   portable-atomic-util 0.2.8 — Apache-2.0 OR MIT
   potential_utf 0.1.6 — Unicode-3.0
       Copyright © 2020-2024 Unicode, Inc.
-  powerfmt 0.2.0 — MIT OR Apache-2.0
+  powerfmt 0.2.1 — MIT OR Apache-2.0
       Copyright (c) 2023 Jacob Pratt et al.
-  ppv-lite86 0.2.21 — MIT OR Apache-2.0
-      Copyright (c) 2019 The CryptoCorrosion Contributors
   precomputed-hash 0.1.1 — MIT
       Copyright (c) 2017 Emilio Cobos Álvarez
   pretty_env_logger 0.5.0 — MIT/Apache-2.0
       Copyright (c) 2017 Sean McArthur
-  primeorder 0.13.6 — Apache-2.0 OR MIT
+  primefield 0.14.0 — Apache-2.0 OR MIT
+      Copyright (c) 2024-2026 RustCrypto Developers
+  primeorder 0.14.0 — Apache-2.0 OR MIT
       Copyright (c) 2020-2023 RustCrypto Developers
-  proc-macro-crate 1.3.1 — MIT OR Apache-2.0
-  proc-macro-crate 2.0.0 — MIT OR Apache-2.0
   proc-macro-crate 3.5.0 — MIT OR Apache-2.0
-  proc-macro-error 1.0.4 — MIT OR Apache-2.0
-      Copyright (c) 2019-2020 CreepySkeleton
-  proc-macro-error-attr 1.0.4 — MIT OR Apache-2.0
-      Copyright (c) 2019-2020 CreepySkeleton
   proc-macro2 1.0.107 — MIT OR Apache-2.0
   pwd 1.4.0 — CC-PDDC
   quick-xml 0.42.0 — MIT
       Copyright (c) 2016 Johann Tuffe
   quote 1.0.47 — MIT OR Apache-2.0
   r-efi 5.3.0 — MIT OR Apache-2.0 OR LGPL-2.1-or-later
-  r-efi 6.0.0 — MIT OR Apache-2.0 OR LGPL-2.1-or-later
-  rand 0.9.5 — MIT OR Apache-2.0
+  r-efi 7.2.0 — MIT OR Apache-2.0 OR LGPL-2.1-or-later
+  rand 0.10.5 — MIT OR Apache-2.0
       Copyright 2018 Developers of the Rand project
       Copyright (c) 2014 The Rust Project Developers
-  rand_chacha 0.9.0 — MIT OR Apache-2.0
-      Copyright 2018 Developers of the Rand project
-      Copyright (c) 2014 The Rust Project Developers
-  rand_core 0.6.4 — MIT OR Apache-2.0
-      Copyright 2018 Developers of the Rand project
-      Copyright (c) 2014 The Rust Project Developers
-  rand_core 0.9.5 — MIT OR Apache-2.0
-      Copyright 2018 Developers of the Rand project
-      Copyright (c) 2014 The Rust Project Developers
+  rand_core 0.10.1 — MIT OR Apache-2.0
+      Copyright (c) 2018-2026 The Rand Project Developers
   raw-window-handle 0.6.2 — MIT OR Apache-2.0 OR Zlib
       Copyright (c) 2019 Osspial
       Copyright (c) 2020 Osspial
@@ -1026,101 +973,95 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) 2017 Redox OS Developers
   redox_syscall 0.5.18 — MIT
       Copyright (c) 2017 Redox OS Developers
+  redox_syscall 0.9.5 — MIT
+      Copyright (c) 2017 Redox OS Developers
   redox_users 0.3.5 — MIT
       Copyright (c) 2017 Jose Narvaez
   redox_users 0.5.3 — MIT
       Copyright (c) 2017 Jose Narvaez
   ref-cast 1.0.27 — MIT OR Apache-2.0
   ref-cast-impl 1.0.27 — MIT OR Apache-2.0
-  regex 1.13.1 — MIT OR Apache-2.0
+  regex 1.13.2 — MIT OR Apache-2.0
       Copyright (c) 2014 The Rust Project Developers
-  regex-automata 0.4.18 — MIT OR Apache-2.0
+  regex-automata 0.4.19 — MIT OR Apache-2.0
       Copyright (c) 2014 The Rust Project Developers
   regex-lite 0.1.9 — MIT OR Apache-2.0
       Copyright (c) 2014 The Rust Project Developers
-  regex-syntax 0.8.11 — MIT OR Apache-2.0
+  regex-syntax 0.8.12 — MIT OR Apache-2.0
       Copyright (c) 2014 The Rust Project Developers
   reqwest 0.13.5 — MIT OR Apache-2.0
       Copyright (c) 2016-2026 Sean McArthur
-  rfc6979 0.4.0 — Apache-2.0 OR MIT
-      Copyright (c) 2018-2022 RustCrypto Developers
-  rfd 0.16.0 — MIT
+  rfc6979 0.6.0 — Apache-2.0 OR MIT
+      Copyright (c) 2018-2026 RustCrypto Developers
+  rfd 0.18.0 — MIT
       Copyright (c) 2022 Bartłomiej Maryńczak
   ring 0.17.14 — Apache-2.0 AND ISC
       Copyright 2015-2025 Brian Smith.
   rust-argon2 0.8.3 — MIT/Apache-2.0
       Copyright (c) 2017 Martijn Rijkeboer <mrr@sru-systems.com>
-  rustc-hash 2.1.3 — Apache-2.0 OR MIT
-  rustix 1.1.5 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
-  rustls 0.21.12 — Apache-2.0 OR ISC OR MIT
+  rustc-hash 2.1.5 — Apache-2.0 OR MIT
+  rustix 1.1.7 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+  rustls 0.23.49 — Apache-2.0 OR ISC OR MIT
       Copyright (c) 2016, Joseph Birr-Pixton <jpixton@gmail.com>
       Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
-  rustls 0.23.45 — Apache-2.0 OR ISC OR MIT
+  rustls-native-certs 0.8.5 — Apache-2.0 OR ISC OR MIT
       Copyright (c) 2016, Joseph Birr-Pixton <jpixton@gmail.com>
       Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
-  rustls-native-certs 0.8.4 — Apache-2.0 OR ISC OR MIT
-      Copyright (c) 2016, Joseph Birr-Pixton <jpixton@gmail.com>
-      Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
-  rustls-pki-types 1.15.1 — MIT OR Apache-2.0
+  rustls-pki-types 1.16.0 — MIT OR Apache-2.0
       Copyright (c) 2023 Dirkjan Ochtman <dirkjan@ochtman.nl>
-  rustls-webpki 0.101.7 — ISC
-      Copyright 2015 Brian Smith.
-  rustls-webpki 0.103.15 — ISC
+  rustls-webpki 0.103.17 — ISC
       Copyright 2015 Brian Smith.
   rustversion 1.0.23 — MIT OR Apache-2.0
   ryu 1.0.23 — Apache-2.0 OR BSL-1.0
   same-file 1.0.6 — Unlicense/MIT
       Copyright (c) 2017 Andrew Gallant
-  schannel 0.1.29 — MIT
+  schannel 0.1.31 — MIT
       Copyright (c) 2015 steffengy
   schemars 0.8.22 — MIT
       Copyright (c) 2019 Graham Esau
-  schemars 0.9.0 — MIT
-      Copyright (c) 2019 Graham Esau
-  schemars 1.2.2 — MIT
+  schemars 1.2.3 — MIT
       Copyright (c) 2019 Graham Esau
   schemars_derive 0.8.22 — MIT
       Copyright (c) 2019 Graham Esau
-  schemars_derive 1.2.2 — MIT
+  schemars_derive 1.2.3 — MIT
       Copyright (c) 2019 Graham Esau
   scopeguard 1.2.0 — MIT OR Apache-2.0
       Copyright (c) 2016-2019 Ulrik Sverdrup "bluss" and scopeguard developers
-  sct 0.7.1 — Apache-2.0 OR ISC OR MIT
-      Copyright (c) 2016, Joseph Birr-Pixton <jpixton@gmail.com>
-      Copyright (c) 2016 Joseph Birr-Pixton <jpixton@gmail.com>
-  sec1 0.7.3 — Apache-2.0 OR MIT
-      Copyright (c) 2021-2022 The RustCrypto Project Developers
+  sec1 0.8.1 — Apache-2.0 OR MIT
+      Copyright (c) 2021-2026 The RustCrypto Project Developers
   secret-service 5.2.0 — MIT OR Apache-2.0
       Copyright (c) 2025 secret-service Developers
   security-framework 3.7.0 — MIT OR Apache-2.0
       Copyright (c) 2015 Steven Fackler
   security-framework-sys 2.17.0 — MIT OR Apache-2.0
       Copyright (c) 2015 Steven Fackler
-  selectors 0.38.0 — MPL-2.0
+  selectors 0.41.0 — MPL-2.0
   semver 1.0.28 — MIT OR Apache-2.0
-  serde 1.0.229 — MIT OR Apache-2.0
+  serde 1.0.230 — MIT OR Apache-2.0
   serde-untagged 0.1.9 — MIT OR Apache-2.0
   serde_bytes 0.11.19 — MIT OR Apache-2.0
-  serde_core 1.0.229 — MIT OR Apache-2.0
-  serde_derive 1.0.229 — MIT OR Apache-2.0
+  serde_core 1.0.230 — MIT OR Apache-2.0
+  serde_derive 1.0.230 — MIT OR Apache-2.0
   serde_derive_internals 0.29.1 — MIT OR Apache-2.0
   serde_derive_internals 0.30.0 — MIT OR Apache-2.0
-  serde_json 1.0.151 — MIT OR Apache-2.0
+  serde_json 1.0.157 — MIT OR Apache-2.0
   serde_path_to_error 0.1.20 — MIT OR Apache-2.0
   serde_repr 0.1.21 — MIT OR Apache-2.0
-  serde_spanned 1.1.1 — MIT OR Apache-2.0
+  serde_spanned 1.1.3 — MIT OR Apache-2.0
       Copyright (c) Individual contributors
   serde_urlencoded 0.7.1 — MIT/Apache-2.0
       Copyright (c) 2016 Anthony Ramine
-  serde_with 3.24.0 — MIT OR Apache-2.0
+  serde_with 3.25.0 — MIT OR Apache-2.0
       Copyright (c) 2015
-  serde_with_macros 3.24.0 — MIT OR Apache-2.0
+  serde_with_macros 3.25.0 — MIT OR Apache-2.0
       Copyright (c) 2015
+  serdect 0.4.3 — Apache-2.0 OR MIT
+      Copyright (c) 2022-2025 The RustCrypto Project Developers
   serialize-to-javascript 0.1.2 — MIT OR Apache-2.0
       Copyright (c) 2021 Chip Reed
   serialize-to-javascript-impl 0.1.2 — MIT OR Apache-2.0
       Copyright (c) 2021 Chip Reed
-  servo_arc 0.4.3 — MIT OR Apache-2.0
+  servo_arc 0.5.0 — MIT OR Apache-2.0
   sha1 0.10.7 — MIT OR Apache-2.0
       Copyright (c) 2006-2009 Graydon Hoare
       Copyright (c) 2009-2013 Mozilla Foundation
@@ -1130,58 +1071,48 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) 2016 Artyom Pavlov
       Copyright (c) 2009-2013 Mozilla Foundation
       Copyright (c) 2006-2009 Graydon Hoare
-  sha2 0.10.9 — MIT OR Apache-2.0
-      Copyright (c) 2006-2009 Graydon Hoare
-      Copyright (c) 2009-2013 Mozilla Foundation
-      Copyright (c) 2016 Artyom Pavlov
-  sha2 0.11.0 — MIT OR Apache-2.0
+  sha2 0.11.3 — MIT OR Apache-2.0
       Copyright (c) 2016-2026 The RustCrypto Project Developers
       Copyright (c) 2016 Artyom Pavlov
       Copyright (c) 2009-2013 Mozilla Foundation
       Copyright (c) 2006-2009 Graydon Hoare
   shared_child 1.1.2 — MIT
   shell-quote 0.8.0 — Apache-2.0
-  sigchld 0.2.5 — MIT
-  signal-hook 0.4.4 — MIT OR Apache-2.0
+  signal-hook-registry 1.4.9 — MIT OR Apache-2.0
       Copyright (c) 2017 tokio-jsonrpc developers
-  signal-hook-registry 1.4.8 — MIT OR Apache-2.0
-      Copyright (c) 2017 tokio-jsonrpc developers
-  signature 2.2.0 — Apache-2.0 OR MIT
-      Copyright (c) 2018-2023 RustCrypto Developers
+  signature 3.0.0 — Apache-2.0 OR MIT
+      Copyright (c) 2018-2026 RustCrypto Developers
   simd-adler32 0.3.10 — MIT
   simdutf8 0.1.5 — MIT OR Apache-2.0
-  siphasher 1.0.4 — MIT OR Apache-2.0
+  siphasher 1.0.5 — MIT OR Apache-2.0
       Copyright 2012-2016 The Rust Project Developers.
       Copyright 2016-2026 Frank Denis.
   slab 0.4.12 — MIT
       Copyright (c) 2019 Carl Lerche
-  smallvec 1.16.2 — MIT OR Apache-2.0
+  smallvec 1.16.7 — MIT OR Apache-2.0
       Copyright (c) 2018 The Servo Project Developers
-  socket2 0.5.10 — MIT OR Apache-2.0
+  socket2 0.6.7 — MIT OR Apache-2.0
       Copyright (c) 2014 Alex Crichton
-  socket2 0.6.5 — MIT OR Apache-2.0
-      Copyright (c) 2014 Alex Crichton
-  softbuffer 0.4.8 — MIT OR Apache-2.0
-      Copyright 2022 Kirill Chibisov
-  soup3 0.5.0 — MIT
+  soup3 0.9.0 — MIT
       Copyright (c) 2013-2017, The Gtk-rs Project Developers.
-  soup3-sys 0.5.0 — MIT
+  soup3-sys 0.9.0 — MIT
       Copyright (c) 2013-2017, The Gtk-rs Project Developers.
-  specta 2.0.0-rc.22 — MIT
-  specta-macros 2.0.0-rc.18 — MIT
-  specta-serde 0.0.9 — MIT
-  specta-typescript 0.0.9 — MIT
+  specta 2.0.0-rc.28 — MIT
+  specta-macros 2.0.0-rc.28 — MIT
+  specta-serde 0.0.15 — MIT
+  specta-typescript 0.0.15 — MIT
+  specta-util 0.0.15 — MIT
   spin 0.10.1 — MIT
       Copyright (c) 2014 Mathijs van de Nes
-  spki 0.7.3 — Apache-2.0 OR MIT
-      Copyright (c) 2021-2023 The RustCrypto Project Developers
-  ssh_format 0.14.2 — MIT
+  spki 0.8.1 — Apache-2.0 OR MIT
+      Copyright (c) 2021-2026 The RustCrypto Project Developers
+  ssh_format 0.14.3 — MIT
       Copyright (c) 2021 Jiahao XU
   ssh_format_error 0.1.0 — MIT
       Copyright (c) 2021 Jiahao XU
   stable_deref_trait 1.2.1 — MIT OR Apache-2.0
       Copyright (c) 2017 Robert Grosse
-  string_cache 0.9.0 — MIT OR Apache-2.0
+  string_cache 0.11.0 — MIT OR Apache-2.0
       Copyright (c) 2012-2013 Mozilla Foundation
   strsim 0.11.1 — MIT
       Copyright (c) 2015 Danny Guo
@@ -1192,35 +1123,35 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) 2016-2024 Isis Agora Lovecruft. All rights reserved.
   swift-rs 1.0.9 — MIT OR Apache-2.0
       Copyright (c) 2023 The swift-rs Developers
-  syn 1.0.109 — MIT OR Apache-2.0
   syn 2.0.119 — MIT OR Apache-2.0
-  syn 3.0.6 — MIT OR Apache-2.0
-  sync_wrapper 1.0.2 — Apache-2.0
+  syn 3.0.10 — MIT OR Apache-2.0
+  sync_wrapper 1.0.3 — Apache-2.0
   synstructure 0.14.0 — MIT
       Copyright 2016 Nika Layzell
-  tao 0.37.1 — Apache-2.0
+  tao 0.38.0 — Apache-2.0
   tao-macros 0.1.4 — MIT OR Apache-2.0
       Copyright (c) 2022 - Present Tauri Apps Contributors
-  tauri 2.12.0 — Apache-2.0 OR MIT
+  tauri 2.13.1 — Apache-2.0 OR MIT
       Copyright (c) 2017 - Present Tauri Apps Contributors
-  tauri-codegen 2.7.0 — Apache-2.0 OR MIT
+  tauri-codegen 2.8.1 — Apache-2.0 OR MIT
       Copyright (c) 2017 - Present Tauri Apps Contributors
-  tauri-macros 2.7.0 — Apache-2.0 OR MIT
+  tauri-macros 2.8.1 — Apache-2.0 OR MIT
       Copyright (c) 2017 - Present Tauri Apps Contributors
-  tauri-plugin-dialog 2.8.0 — Apache-2.0 OR MIT
+  tauri-plugin-dialog 2.9.0 — Apache-2.0 OR MIT
       Copyright (c) 2017 - Present Tauri Apps Contributors
-  tauri-plugin-fs 2.6.0 — Apache-2.0 OR MIT
+  tauri-plugin-fs 2.8.0 — Apache-2.0 OR MIT
       Copyright (c) 2017 - Present Tauri Apps Contributors
-  tauri-plugin-notification 2.7.0 — Apache-2.0 OR MIT
+  tauri-plugin-notification 2.8.1 — Apache-2.0 OR MIT
       Copyright (c) 2017 - Present Tauri Apps Contributors
-  tauri-plugin-shell 2.4.0 — Apache-2.0 OR MIT
+  tauri-plugin-shell 2.6.0 — Apache-2.0 OR MIT
       Copyright (c) 2017 - Present Tauri Apps Contributors
-  tauri-runtime 2.12.0 — Apache-2.0 OR MIT
+  tauri-runtime 2.13.1 — Apache-2.0 OR MIT
       Copyright (c) 2017 - Present Tauri Apps Contributors
-  tauri-runtime-wry 2.12.0 — Apache-2.0 OR MIT
+  tauri-runtime-wry 2.14.0 — Apache-2.0 OR MIT
       Copyright (c) 2017 - Present Tauri Apps Contributors
-  tauri-specta 2.0.0-rc.21 — MIT
-  tauri-utils 2.10.2 — Apache-2.0 OR MIT
+  tauri-specta 2.0.0-rc.29 — MIT
+      Copyright (c) 2022 Oscar Beaumont
+  tauri-utils 2.11.1 — Apache-2.0 OR MIT
       Copyright (c) 2017 - Present Tauri Apps Contributors
   tauri-winrt-notification 0.8.1 — MIT OR Apache-2.0
       Copyright (c) 2017 - Present Tauri Apps Contributors
@@ -1232,7 +1163,7 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) 2015 Andrew Gallant
   terminal_size 0.4.4 — MIT OR Apache-2.0
       Copyright (c) 2015 The terminal-size Developers
-  thin-vec 0.2.20 — MIT OR Apache-2.0
+  thin-vec 0.2.21 — MIT OR Apache-2.0
   thiserror 1.0.69 — MIT OR Apache-2.0
   thiserror 2.0.21 — MIT OR Apache-2.0
   thiserror-impl 1.0.69 — MIT OR Apache-2.0
@@ -1243,11 +1174,11 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) Jacob Pratt et al.
   time-macros 0.2.32 — MIT OR Apache-2.0
       Copyright (c) Jacob Pratt et al.
-  tinystr 0.8.4 — Unicode-3.0
+  tinystr 0.8.5 — Unicode-3.0
       Copyright © 2020-2024 Unicode, Inc.
   tinyvec 1.13.3 — Zlib OR Apache-2.0 OR MIT
       Copyright (c) 2019 Daniel "Lokathor" Gee.
-  tokio 1.53.1 — MIT
+  tokio 1.55.0 — MIT
       Copyright (c) Tokio Contributors
   tokio-duplex 1.0.1 — MIT OR Apache-2.0
   tokio-io-utility 0.7.6 — MIT
@@ -1255,29 +1186,21 @@ OTHER DEALINGS IN THE SOFTWARE.
   tokio-macros 2.7.2 — MIT
       Copyright (c) 2019 Yoshua Wuyts
       Copyright (c) Tokio Contributors
-  tokio-rustls 0.24.1 — MIT/Apache-2.0
-      Copyright (c) 2017 quininer kel
-  tokio-rustls 0.26.5 — MIT OR Apache-2.0
+  tokio-rustls 0.26.6 — MIT OR Apache-2.0
       Copyright (c) 2017 quininer kel
   tokio-stream 0.1.19 — MIT
       Copyright (c) Tokio Contributors
-  tokio-util 0.7.19 — MIT
+  tokio-util 0.7.20 — MIT
       Copyright (c) Tokio Contributors
-  toml 1.1.6+spec-1.1.0 — MIT OR Apache-2.0
+  toml 1.2.3+spec-1.1.0 — MIT OR Apache-2.0
       Copyright (c) Individual contributors
-  toml_datetime 0.6.11 — MIT OR Apache-2.0
+  toml_datetime 1.1.3+spec-1.1.0 — MIT OR Apache-2.0
       Copyright (c) Individual contributors
-  toml_datetime 1.1.1+spec-1.1.0 — MIT OR Apache-2.0
+  toml_edit 0.25.22+spec-1.1.0 — MIT OR Apache-2.0
       Copyright (c) Individual contributors
-  toml_edit 0.19.15 — MIT OR Apache-2.0
+  toml_parser 1.1.7+spec-1.1.0 — MIT OR Apache-2.0
       Copyright (c) Individual contributors
-  toml_edit 0.20.7 — MIT OR Apache-2.0
-      Copyright (c) Individual contributors
-  toml_edit 0.25.15+spec-1.1.0 — MIT OR Apache-2.0
-      Copyright (c) Individual contributors
-  toml_parser 1.1.3+spec-1.1.0 — MIT OR Apache-2.0
-      Copyright (c) Individual contributors
-  toml_writer 1.1.2+spec-1.1.0 — MIT OR Apache-2.0
+  toml_writer 1.2.0+spec-1.1.0 — MIT OR Apache-2.0
       Copyright (c) Individual contributors
   tower 0.5.3 — MIT
       Copyright (c) 2019 Tower Contributors
@@ -1287,15 +1210,15 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) 2019 Tower Contributors
   tower-service 0.3.3 — MIT
       Copyright (c) 2019 Tower Contributors
-  tracing 0.1.44 — MIT
+  tracing 0.1.45 — MIT
       Copyright (c) 2019 Tokio Contributors
-  tracing-attributes 0.1.31 — MIT
+  tracing-attributes 0.1.32 — MIT
       Copyright (c) 2019 Tokio Contributors
-  tracing-core 0.1.36 — MIT
+  tracing-core 0.1.37 — MIT
       Copyright (c) 2019 Tokio Contributors
-  tray-icon 0.25.1 — MIT OR Apache-2.0
+  tray-icon 0.27.0 — MIT OR Apache-2.0
       Copyright (c) 2022-2022 Tauri Programme within The Commons Conservancy
-  triomphe 0.1.16 — MIT OR Apache-2.0
+  triomphe 0.1.17 — MIT OR Apache-2.0
       Copyright (c) 2019 Manish Goregaokar
   try-lock 0.2.5 — MIT
       Copyright (c) 2018-2023 Sean McArthur
@@ -1309,58 +1232,60 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) Microsoft Corporation. All rights reserved.
   unicase 2.10.0 — MIT OR Apache-2.0
       Copyright (c) 2014-2026 Sean McArthur
-  unicode-ident 1.0.26 — (MIT OR Apache-2.0) AND Unicode-3.0
+  unicode-ident 1.0.27 — (MIT OR Apache-2.0) AND Unicode-3.0
       Copyright © 1991-2023 Unicode, Inc.
-  unicode-normalization 0.1.25 — MIT OR Apache-2.0
+  unicode-normalization 0.1.26 — (MIT OR Apache-2.0) AND Unicode-3.0
       Copyright (c) 2015 The Rust Project Developers
-  unicode-segmentation 1.13.3 — MIT OR Apache-2.0
+      Copyright © 1991-2023 Unicode, Inc.
+  unicode-segmentation 1.14.0 — MIT OR Apache-2.0
       Copyright (c) 2015 The Rust Project Developers
   untrusted 0.9.0 — ISC
-  url 2.5.8 — MIT OR Apache-2.0
+  url 2.5.9 — MIT OR Apache-2.0
       Copyright (c) 2013-2025 The rust-url developers
   urlencoding 2.1.3 — MIT
       © 2016 Bertram Truong
       © 2021 Kornel Lesiński
   urlpattern 0.6.0 — MIT
       Copyright (c) 2021 the Deno authors
-  utf8_iter 1.0.4 — Apache-2.0 OR MIT
+  utf8_iter 1.1.0 — Apache-2.0 OR MIT
   utf8parse 0.2.2 — Apache-2.0 OR MIT
       Copyright (c) 2016 Joe Wilm
-  uuid 1.26.1 — Apache-2.0 OR MIT
+  utf_types 1.0.0 — Apache-2.0 OR MIT
+  uuid 1.29.3 — Apache-2.0 OR MIT
       Copyright (c) 2014 The Rust Project Developers
       Copyright (c) 2018 Ashley Mannix, Christopher Armstrong, Dylan DPC, Hunar Roop Kahlon
   vec-strings 0.4.8 — MIT
       Copyright (c) 2021 Jiahao XU
   vsimd 0.8.0 — MIT
-  walkdir 2.5.0 — Unlicense/MIT
+  walkdir 2.5.1 — Unlicense/MIT
       Copyright (c) 2015 Andrew Gallant
-  want 0.3.1 — MIT
+  want 0.3.2 — MIT
       Copyright (c) 2018-2019 Sean McArthur
   wasi 0.11.1+wasi-snapshot-preview1 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
   wasi 0.9.0+wasi-snapshot-preview1 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
   wasip2 1.0.4+wasi-0.2.12 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
-  wasm-bindgen 0.2.129 — MIT OR Apache-2.0
+  wasm-bindgen 0.2.130 — MIT OR Apache-2.0
       Copyright (c) 2014 Alex Crichton
-  wasm-bindgen-futures 0.4.79 — MIT OR Apache-2.0
+  wasm-bindgen-futures 0.4.80 — MIT OR Apache-2.0
       Copyright (c) 2014 Alex Crichton
-  wasm-bindgen-macro 0.2.129 — MIT OR Apache-2.0
+  wasm-bindgen-macro 0.2.130 — MIT OR Apache-2.0
       Copyright (c) 2014 Alex Crichton
-  wasm-bindgen-macro-support 0.2.129 — MIT OR Apache-2.0
+  wasm-bindgen-macro-support 0.2.130 — MIT OR Apache-2.0
       Copyright (c) 2014 Alex Crichton
-  wasm-bindgen-shared 0.2.129 — MIT OR Apache-2.0
+  wasm-bindgen-shared 0.2.130 — MIT OR Apache-2.0
       Copyright (c) 2014 Alex Crichton
   wasm-streams 0.5.0 — MIT OR Apache-2.0
-  web-sys 0.3.106 — MIT OR Apache-2.0
+  web-sys 0.3.107 — MIT OR Apache-2.0
       Copyright (c) 2014 Alex Crichton
   web-time 1.1.0 — MIT OR Apache-2.0
       Copyright (c) 2023 dAxpeDDa
-  web_atoms 0.2.6 — MIT OR Apache-2.0
+  web_atoms 0.3.0 — MIT OR Apache-2.0
       Copyright (c) 2014 The html5ever Project Developers
-  webkit2gtk 2.0.2 — MIT
+  webkit2gtk 3.1.0 — MIT
       Copyright (c) 2016 Boucher, Antoni <bouanto@zoho.com>
       Copyright (c) 2017-2021, The Gtk-rs Project Developers.
       Copyright (c) 2021, Tauri Programme within The Commons Conservancy
-  webkit2gtk-sys 2.0.2 — MIT
+  webkit2gtk-sys 3.1.0 — MIT
       Copyright (c) 2016 Boucher, Antoni <bouanto@zoho.com>
   webview2-com 0.39.1 — MIT
   webview2-com-macros 0.8.1 — MIT
@@ -1399,6 +1324,8 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) Microsoft Corporation.
   windows-interface 0.59.3 — MIT OR Apache-2.0
       Copyright (c) Microsoft Corporation.
+  windows-link 0.101.0 — MIT OR Apache-2.0
+      Copyright (c) Microsoft Corporation.
   windows-link 0.2.1 — MIT OR Apache-2.0
       Copyright (c) Microsoft Corporation.
   windows-native-keyring-store 1.1.0 — MIT OR Apache-2.0
@@ -1412,6 +1339,8 @@ OTHER DEALINGS IN THE SOFTWARE.
   windows-strings 0.1.0 — MIT OR Apache-2.0
       Copyright (c) Microsoft Corporation.
   windows-strings 0.5.1 — MIT OR Apache-2.0
+      Copyright (c) Microsoft Corporation.
+  windows-sys 0.101.0 — MIT OR Apache-2.0
       Copyright (c) Microsoft Corporation.
   windows-sys 0.45.0 — MIT OR Apache-2.0
       Copyright (c) Microsoft Corporation.
@@ -1477,160 +1406,167 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) Microsoft Corporation.
   windows_x86_64_msvc 0.53.1 — MIT OR Apache-2.0
       Copyright (c) Microsoft Corporation.
-  winnow 0.5.40 — MIT
-  winnow 1.0.4 — MIT
+  winnow 1.0.5 — MIT
   wit-bindgen 0.57.1 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+  wnaf 0.14.1 — Apache-2.0 OR MIT
+      Copyright (c) 2026 RustCrypto Developers
+      Copyright (c) 2018-2025 `group` crate developers
   writeable 0.6.4 — Unicode-3.0
       Copyright © 2020-2024 Unicode, Inc.
-  wry 0.57.0 — Apache-2.0 OR MIT
+  wry 0.58.2 — Apache-2.0 OR MIT
       Copyright (c) 2020-2023 Ngo Iok Ui & Tauri Programme within The Commons Conservancy
   x11 2.21.0 — MIT
   x11-dl 2.21.0 — MIT
-  xattr 1.6.1 — MIT OR Apache-2.0
+  xattr 1.7.0 — MIT OR Apache-2.0
       Copyright (c) 2015 Steven Allen
   xmlparser 0.13.6 — MIT/Apache-2.0
       Copyright (c) 2018 Reizner Evgeniy
   xz2 0.1.7 — MIT/Apache-2.0
       Copyright (c) 2016 Alex Crichton
-  yoke 0.8.3 — Unicode-3.0
+  yoke 0.8.4 — Unicode-3.0
       Copyright © 2020-2024 Unicode, Inc.
-  yoke-derive 0.8.3 — Unicode-3.0
+  yoke-derive 0.8.4 — Unicode-3.0
       Copyright © 2020-2024 Unicode, Inc.
   zbus 5.19.0 — MIT
+      Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
+  zbus 6.8.0 — MIT
       Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
   zbus-secret-service-keyring-store 1.0.1 — MIT OR Apache-2.0
       Copyright (c) 2016 keyring Developers
   zbus_macros 5.19.0 — MIT
       Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
-  zbus_names 4.3.4 — MIT
+  zbus_macros 6.8.0 — MIT
       Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
-  zcheapstr 1.1.0 — MIT
+  zbus_names 4.3.5 — MIT
+      Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
+  zbus_utils 6.2.0 — MIT
+      Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
+  zcheapstr 1.4.0 — MIT
       Copyright (c) 2026 Zeeshan Ali Khan & zcheapstr contributors
-  zerocopy 0.8.63 — BSD-2-Clause OR Apache-2.0 OR MIT
-      Copyright 2019 The Fuchsia Authors.
-      Copyright 2023 The Fuchsia Authors
-  zerocopy-derive 0.8.63 — BSD-2-Clause OR Apache-2.0 OR MIT
-      Copyright 2019 The Fuchsia Authors.
-      Copyright 2023 The Fuchsia Authors
   zerofrom 0.1.8 — Unicode-3.0
       Copyright © 2020-2024 Unicode, Inc.
   zerofrom-derive 0.1.8 — Unicode-3.0
       Copyright © 2020-2024 Unicode, Inc.
-  zeroize 1.9.0 — Apache-2.0 OR MIT
+  zeroize 1.9.2 — Apache-2.0 OR MIT
       Copyright (c) 2018-2026 The RustCrypto Project Developers
+  zeroize_derive 1.5.0 — Apache-2.0 OR MIT
+      Copyright (c) 2019-2026 The RustCrypto Project Developers
   zerotrie 0.2.5 — Unicode-3.0
       Copyright © 2020-2024 Unicode, Inc.
-  zerovec 0.11.8 — Unicode-3.0
+  zerovec 0.11.9 — Unicode-3.0
       Copyright © 2020-2024 Unicode, Inc.
-  zerovec-derive 0.11.6 — Unicode-3.0
+  zerovec-derive 0.11.7 — Unicode-3.0
       Copyright © 2020-2024 Unicode, Inc.
-  zlib-rs 0.6.8 — Zlib
+  zlib-rs 0.6.10 — Zlib
   zmij 1.0.23 — MIT
-  zstd 0.14.0 — BSD-3-Clause
+  zocket 0.2.1 — MIT
+      Copyright (c) 2026 Zeeshan Ali Khan & zocket contributors
+  zruntime 0.2.5 — MIT
+      Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors
+  zstd 0.14.5 — BSD-3-Clause
       Copyright (c) 2026, Alexandre Bury
-  zstd-safe 8.0.0 — BSD-3-Clause
+  zstd-safe 8.4.0 — BSD-3-Clause
       Copyright (c) 2026, Alexandre Bury
-  zstd-sys 2.1.0+zstd.1.5.7 — BSD-3-Clause
+  zstd-sys 2.2.0+zstd.1.6.0 — BSD-3-Clause AND BSD-2-Clause
       Copyright (c) 2026, Alexandre Bury
+      Copyright (C) 2013-2016, Yann Collet.
       Copyright (c) Meta Platforms, Inc. and affiliates. All rights reserved.
-  zvariant 5.15.0 — MIT
+  zvariant 5.15.1 — MIT
       Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
-  zvariant_derive 5.15.0 — MIT
+  zvariant_derive 5.15.1 — MIT
       Copyright (c) 2024 Zeeshan Ali Khan & zbus contributors
   zvariant_utils 4.2.0 — MIT
 
 ## npm packages
 
-84 packages from the production dependency tree.
+82 packages from the production dependency tree.
 
-  @floating-ui/core 1.8.0 — MIT
+  @floating-ui/core 1.8.1 — MIT
       Copyright (c) 2021-present Floating UI contributors
-  @floating-ui/dom 1.8.0 — MIT
+  @floating-ui/dom 1.8.1 — MIT
       Copyright (c) 2021-present Floating UI contributors
-  @floating-ui/react-dom 2.1.9 — MIT
+  @floating-ui/react-dom 2.1.10 — MIT
       Copyright (c) 2021-present Floating UI contributors
-  @floating-ui/utils 0.2.12 — MIT
+  @floating-ui/utils 0.2.13 — MIT
       Copyright (c) 2021-present Floating UI contributors
   @monaco-editor/loader 1.7.0 — MIT
       Copyright (c) 2021 Suren Atoyan
   @monaco-editor/react 4.7.0 — MIT
       Copyright (c) 2018 Suren Atoyan
-  @napi-rs/canvas 1.0.9 — MIT
+  @napi-rs/canvas 1.2.1 — MIT
       Copyright (c) 2020 lynweklm@gmail.com
-  @napi-rs/canvas-android-arm64 1.0.9 — MIT
-  @napi-rs/canvas-darwin-arm64 1.0.9 — MIT
-  @napi-rs/canvas-darwin-x64 1.0.9 — MIT
-  @napi-rs/canvas-linux-arm-gnueabihf 1.0.9 — MIT
-  @napi-rs/canvas-linux-arm64-gnu 1.0.9 — MIT
-  @napi-rs/canvas-linux-arm64-musl 1.0.9 — MIT
-  @napi-rs/canvas-linux-riscv64-gnu 1.0.9 — MIT
-  @napi-rs/canvas-linux-x64-gnu 1.0.9 — MIT
-  @napi-rs/canvas-linux-x64-musl 1.0.9 — MIT
-  @napi-rs/canvas-win32-arm64-msvc 1.0.9 — MIT
-  @napi-rs/canvas-win32-x64-msvc 1.0.9 — MIT
-  @radix-ui/primitive 1.1.7 — MIT
+  @napi-rs/canvas-android-arm64 1.2.1 — MIT
+  @napi-rs/canvas-darwin-arm64 1.2.1 — MIT
+  @napi-rs/canvas-darwin-x64 1.2.1 — MIT
+  @napi-rs/canvas-linux-arm-gnueabihf 1.2.1 — MIT
+  @napi-rs/canvas-linux-arm64-gnu 1.2.1 — MIT
+  @napi-rs/canvas-linux-arm64-musl 1.2.1 — MIT
+  @napi-rs/canvas-linux-riscv64-gnu 1.2.1 — MIT
+  @napi-rs/canvas-linux-x64-gnu 1.2.1 — MIT
+  @napi-rs/canvas-linux-x64-musl 1.2.1 — MIT
+  @napi-rs/canvas-win32-arm64-msvc 1.2.1 — MIT
+  @napi-rs/canvas-win32-x64-msvc 1.2.1 — MIT
+  @radix-ui/react-arrow 1.1.21 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-arrow 1.1.15 — MIT
+  @radix-ui/react-collection 1.2.4 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-collection 1.1.15 — MIT
+  @radix-ui/react-compose-refs 1.1.7 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-compose-refs 1.1.5 — MIT
+  @radix-ui/react-context 1.3.2 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-context 1.2.2 — MIT
+  @radix-ui/react-context-menu 2.5.1 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-context-menu 2.3.7 — MIT
+  @radix-ui/react-dialog 1.3.6 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-dialog 1.1.23 — MIT
+  @radix-ui/react-direction 1.2.2 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-direction 1.1.4 — MIT
+  @radix-ui/react-dismissable-layer 1.2.5 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-dismissable-layer 1.1.19 — MIT
+  @radix-ui/react-dropdown-menu 2.3.1 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-dropdown-menu 2.1.24 — MIT
+  @radix-ui/react-focus-guards 1.2.2 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-focus-guards 1.1.6 — MIT
+  @radix-ui/react-focus-scope 1.3.5 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-focus-scope 1.1.16 — MIT
+  @radix-ui/react-id 1.1.7 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-id 1.1.4 — MIT
+  @radix-ui/react-menu 2.3.1 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-menu 2.1.24 — MIT
+  @radix-ui/react-popover 1.4.1 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-popover 1.1.23 — MIT
+  @radix-ui/react-popper 1.5.1 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-popper 1.3.7 — MIT
+  @radix-ui/react-portal 1.3.1 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-portal 1.1.17 — MIT
+  @radix-ui/react-presence 1.1.15 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-presence 1.1.10 — MIT
+  @radix-ui/react-primitive 2.2.4 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-primitive 2.1.10 — MIT
+  @radix-ui/react-roving-focus 1.2.6 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-roving-focus 1.1.19 — MIT
+  @radix-ui/react-slot 1.5.4 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-slot 1.3.3 — MIT
+  @radix-ui/react-use-callback-ref 1.1.7 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-use-callback-ref 1.1.4 — MIT
+  @radix-ui/react-use-controllable-state 1.3.4 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-use-controllable-state 1.2.6 — MIT
+  @radix-ui/react-use-effect-event 0.0.7 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-use-effect-event 0.0.5 — MIT
+  @radix-ui/react-use-is-hydrated 0.1.5 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-use-is-hydrated 0.1.3 — MIT
+  @radix-ui/react-use-layout-effect 1.1.6 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-use-layout-effect 1.1.4 — MIT
+  @radix-ui/react-use-size 1.1.8 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-use-rect 1.1.4 — MIT
+  @radix-ui/utils 0.0.6 — MIT
       Copyright (c) 2022 WorkOS
-  @radix-ui/react-use-size 1.1.4 — MIT
-      Copyright (c) 2022 WorkOS
-  @radix-ui/rect 1.1.3 — MIT
-      Copyright (c) 2022 WorkOS
-  @tauri-apps/api 2.12.0 — Apache-2.0 OR MIT
+  @tauri-apps/api 2.13.0 — Apache-2.0 OR MIT
       Copyright (c) 2017 - Present Tauri Apps Contributors
-  @tauri-apps/plugin-dialog 2.8.0 — MIT OR Apache-2.0
-  @tauri-apps/plugin-shell 2.4.0 — MIT OR Apache-2.0
+  @tauri-apps/plugin-dialog 2.9.0 — MIT OR Apache-2.0
+  @tauri-apps/plugin-shell 2.6.0 — MIT OR Apache-2.0
   @types/trusted-types 2.0.7 — MIT
+      Copyright (c) Microsoft Corporation.
+  @vscode/diff 0.0.2-145 — MIT
       Copyright (c) Microsoft Corporation.
   @xterm/addon-fit 0.11.0 — MIT
       Copyright (c) 2019, The xterm.js authors (https://github.com/xtermjs/xterm.js)
@@ -1638,12 +1574,10 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) 2017-2019, The xterm.js authors (https://github.com/xtermjs/xterm.js)
       Copyright (c) 2014-2016, SourceLair Private Company (https://www.sourcelair.com)
       Copyright (c) 2012-2013, Christopher Jeffrey (https://github.com/chjj/)
-  allotment 1.20.5 — MIT
+  allotment 1.20.6 — MIT
       Copyright (c) 2021 - present John Walley
       Copyright (c) 2021 - present Gobalsky Labs Ltd.
       Copyright (c) 2015 - present Microsoft Corporation
-  aria-hidden 1.2.6 — MIT
-      Copyright (c) 2017 Anton Korzunov
   classnames 2.5.1 — MIT
       Copyright (c) 2018 Jed Watson
   cmdk 1.1.1 — MIT
@@ -1653,35 +1587,36 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) 2015 Douglas Christopher Wilson <doug@somethingdoug.com>
   detect-node-es 1.1.0 — MIT
       Copyright (c) 2017 Ilya Kantor
-  dompurify 3.4.16 — (MPL-2.0 OR Apache-2.0)
+  dompurify 3.5.2 — (MPL-2.0 OR Apache-2.0)
   eventemitter3 5.0.4 — MIT
       Copyright (c) 2014 Arnout Kazemier
   fast-deep-equal 3.1.3 — MIT
       Copyright (c) 2017 Evgeny Poberezkin
   get-nonce 1.0.1 — MIT
       Copyright (c) 2020 Anton Korzunov
-  immer 11.1.18 — MIT
+  immer 11.2.26 — MIT
       Copyright (c) 2017 Michel Weststrate
   lodash.clamp 4.0.3 — MIT
   lodash.debounce 4.0.8 — MIT
   marked 14.0.0 — MIT
       Copyright (c) 2018+, MarkedJS (https://github.com/markedjs/)
       Copyright (c) 2011-2018, Christopher Jeffrey (https://github.com/chjj/)
-  monaco-editor 0.57.0 — MIT
+  monaco-editor 0.58.0 — MIT
       Copyright (c) 2016 - present Microsoft Corporation
-  pdfjs-dist 6.3.289 — Apache-2.0
-  react 19.3.0 — MIT
+  pdfjs-dist 6.5.438 — Apache-2.0
+  react 19.3.1 — MIT
       Copyright (c) Meta Platforms, Inc. and affiliates.
-  react-dom 19.3.0 — MIT
+  react-dom 19.3.1 — MIT
       Copyright (c) Meta Platforms, Inc. and affiliates.
   react-remove-scroll 2.7.2 — MIT
       Copyright (c) 2017 Anton Korzunov
-  react-remove-scroll-bar 2.3.8 — MIT
-  react-router 7.18.4 — MIT
+  react-remove-scroll-bar 2.3.9 — MIT
+      Copyright (c) 2025 Anton Korzunov <thekashey@gmail.com>
+  react-router 7.18.8 — MIT
       Copyright (c) React Training LLC 2015-2019
       Copyright (c) Remix Software Inc. 2020-2021
       Copyright (c) Shopify Inc. 2022-2023
-  react-router-dom 7.18.4 — MIT
+  react-router-dom 7.18.8 — MIT
       Copyright (c) React Training LLC 2015-2019
       Copyright (c) Remix Software Inc. 2020-2021
       Copyright (c) Shopify Inc. 2022-2023
@@ -1689,11 +1624,11 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) 2017 Anton Korzunov
   scheduler 0.28.0 — MIT
       Copyright (c) Meta Platforms, Inc. and affiliates.
-  set-cookie-parser 2.7.2 — MIT
+  set-cookie-parser 2.7.3 — MIT
       Copyright (c) 2015 Nathan Friedly <nathan@nfriedly.com> (http://nfriedly.com/)
   state-local 1.0.7 — MIT
       Copyright (c) 2020 Suren Atoyan
-  tslib 2.8.1 — 0BSD
+  tslib 2.9.1 — 0BSD
       Copyright (c) Microsoft Corporation.
   use-callback-ref 1.3.3 — MIT
       Copyright (c) 2017 Anton Korzunov
@@ -1701,7 +1636,7 @@ OTHER DEALINGS IN THE SOFTWARE.
       Copyright (c) 2017 Anton Korzunov
   usehooks-ts 3.1.1 — MIT
       Copyright (c) 2020 Julien CARON
-  uuid 14.0.2 — MIT
+  uuid 14.0.3 — MIT
       Copyright (c) 2010-2020 Robert Kieffer and other contributors
 
 ## Licence texts
@@ -2642,13 +2577,21 @@ For more information, please refer to <http://unlicense.org/>
 ### Zlib
 
 ```
-This software is provided 'as-is', without any express or implied warranty. In no event will the authors be held liable for any damages arising from the use of this software.
+This software is provided 'as-is', without any express or implied warranty. In
+no event will the authors be held liable for any damages arising from the use of
+this software.
 
-Permission is granted to anyone to use this software for any purpose, including commercial applications, and to alter it and redistribute it freely, subject to the following restrictions:
+Permission is granted to anyone to use this software for any purpose, including
+commercial applications, and to alter it and redistribute it freely, subject to
+the following restrictions:
 
-1. The origin of this software must not be misrepresented; you must not claim that you wrote the original software. If you use this software in a product, an acknowledgment in the product documentation would be appreciated but is not required.
+1. The origin of this software must not be misrepresented; you must not claim
+    that you wrote the original software. If you use this software in a product,
+    an acknowledgment in the product documentation would be appreciated but is
+    not required.
 
-2. Altered source versions must be plainly marked as such, and must not be misrepresented as being the original software.
+2. Altered source versions must be plainly marked as such, and must not be
+    misrepresented as being the original software.
 
 3. This notice may not be removed or altered from any source distribution.
 ```

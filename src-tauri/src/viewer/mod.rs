@@ -178,7 +178,7 @@ impl ViewerState {
 /// The `update:viewer` payload, and the main window's Quick View; see
 /// `MainWindowStateWire`.
 #[derive(Serialize, specta::Type)]
-#[specta(rename = "ViewerState")]
+#[serde(rename = "ViewerState")]
 pub struct ViewerStateWire {
     mode: ViewerMode,
     file_path: Option<VfsPath>,
@@ -311,7 +311,7 @@ impl<'de> CommandArg<'de, Wry> for ViewerWindowContext {
 
 // Server-side state — see the same impl on `MainWindowContext`.
 impl specta::function::FunctionArg for ViewerWindowContext {
-    fn to_datatype(_: &mut specta::TypeCollection) -> Option<specta::datatype::DataType> {
+    fn to_datatype(_: &mut specta::Types) -> Option<specta::datatype::DataType> {
         None
     }
 }
@@ -415,7 +415,7 @@ pub fn activate_viewer_window(
         };
         viewer.set_mode(mode);
     });
-    app_handle.on_menu_event({
+    window.on_menu_event({
         let handler = handler.clone();
         move |_, event| handler(event.id().0.as_str())
     });

@@ -9,7 +9,7 @@ description = "Foundational types shared by every Newt crate: errors and platfor
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 tokio = { version = "1", features = ["rt"] }
-specta = { version = "=2.0.0-rc.22", features = ["derive"] }
+specta = { version = "=2.0.0-rc.28", features = ["derive"] }
 
 [dev-dependencies]
 serde_json = "1"

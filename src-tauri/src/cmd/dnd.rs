@@ -159,9 +159,6 @@ pub fn dnd_drag_out(
         if !sources.iter().all(|s| vfs_info.is_host_local(s.vfs_id)) {
             return Ok(None);
         }
-        // Windows paths longer than MAX_PATH stay verbatim through
-        // dunce::canonicalize and are known to crash drag-rs (#76);
-        // accepted as an upstream limitation.
         let native: Vec<std::path::PathBuf> = sources.iter().map(|s| s.path.to_native()).collect();
         dnd.outbound = true;
         Ok(Some((native, dnd.generation)))

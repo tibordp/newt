@@ -7,7 +7,7 @@
 //! `rebuild_all` keeps them in sync when preferences change.
 
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem, Submenu};
-use tauri::{AppHandle, Emitter, Manager, State, Wry};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, Wry};
 
 use crate::GlobalContext;
 use crate::common::Error;
@@ -136,17 +136,18 @@ fn build(app_handle: &AppHandle, label: &str) -> Result<Menu<Wry>, Error> {
 /// Build and register this window's menu and its dispatch handler. The menu
 /// is applied immediately (the window is frontmost at creation); afterwards
 /// the `Focused` handler in `on_window_event` swaps it in per focus change.
-pub fn setup(app_handle: &AppHandle, label: &str) -> Result<(), Error> {
+pub fn setup(window: &WebviewWindow) -> Result<(), Error> {
+    let app_handle = window.app_handle();
+    let label = window.label();
     let global_ctx: State<GlobalContext> = app_handle.state();
     let menu = build(app_handle, label)?;
     global_ctx.set_window_menu(label, menu.clone());
     let _ = app_handle.set_menu(menu);
 
-    let target = label.to_string();
     let prefix = format!("{label}{MENU_CMD_INFIX}");
-    app_handle.on_menu_event(move |app_handle, event| {
+    window.on_menu_event(move |window, event| {
         if let Some(command_id) = event.id().0.strip_prefix(&prefix) {
-            let _ = app_handle.emit_to(&target, "menu-command", command_id);
+            let _ = window.emit_to(window.label(), "menu-command", command_id);
         }
     });
     Ok(())

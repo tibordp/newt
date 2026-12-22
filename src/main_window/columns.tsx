@@ -755,7 +755,7 @@ type ColumnHeaderProps = {
   sorting: Sorting;
   index: number;
   /// Width restored from runtime state; falls back to the column default.
-  savedWidth?: number;
+  savedWidth?: number | null;
   onSort: (key: string, asc: boolean) => void;
   onReorder: (from: number, to: number) => void;
   /// `bothPanes` when Shift was held: the width applies to the other

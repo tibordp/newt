@@ -20,7 +20,6 @@ use newt_engine::{
 };
 use newt_rpc::{Communicator, DispatcherExt};
 
-use async_compression::tokio::{bufread::ZstdDecoder, write::ZstdEncoder};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_duplex::Duplex;
 
@@ -29,10 +28,6 @@ use clap::{ArgAction, Parser};
 #[derive(Parser)]
 #[command(author, version = include_str!(concat!(env!("OUT_DIR"), "/long_version.txt")), about, long_about = None)]
 struct Args {
-    /// Whether to use compression
-    #[arg(short, long)]
-    compression: bool,
-
     /// Print the compiled target triple and exit. Useful when verifying
     /// that the right binary made it onto a remote host.
     #[arg(long)]
@@ -225,7 +220,7 @@ async fn run_agent(args: Args) -> Result<(), Error> {
     #[cfg(not(windows))]
     let pipe: Option<String> = None;
 
-    let (mut rx, mut tx): (
+    let (rx, tx): (
         Box<dyn AsyncRead + Send + Unpin>,
         Box<dyn AsyncWrite + Send + Unpin>,
     ) = match pipe {
@@ -239,11 +234,6 @@ async fn run_agent(args: Args) -> Result<(), Error> {
         Some(_) => unreachable!("pipe is always None on non-Windows"),
         None => (Box::new(tokio::io::stdin()), Box::new(tokio::io::stdout())),
     };
-
-    if args.compression {
-        rx = Box::new(ZstdDecoder::new(tokio::io::BufReader::new(rx)));
-        tx = Box::new(ZstdEncoder::new(tx));
-    }
 
     let stream = Duplex::new(rx, tx);
 

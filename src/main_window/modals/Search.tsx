@@ -9,6 +9,7 @@ import {
   type TimeRange,
 } from "../../lib/bindings";
 import { safe, tryRun } from "../../lib/ipc";
+import { complete } from "../../lib/types";
 import { CommonDialogProps, ModalDataOf } from "./ModalContent";
 import {
   DialogShell,
@@ -129,15 +130,8 @@ export default function SearchDialog({
     name_pattern: null,
     exclude_pattern: null,
     content_pattern: null,
-    content_is_regex: defaults.content_is_regex,
-    case_sensitive: defaults.case_sensitive,
-    whole_word: defaults.whole_word,
+    ...complete(defaults),
     not_containing: false,
-    follow_symlinks: defaults.follow_symlinks,
-    skip_hidden: defaults.skip_hidden,
-    gitignore: defaults.gitignore,
-    one_file_system: defaults.one_file_system,
-    skip_packages: defaults.skip_packages,
     filters: NO_FILTERS,
     content_size_cap: 10 * 1024 * 1024,
   };

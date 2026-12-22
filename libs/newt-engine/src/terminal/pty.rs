@@ -31,7 +31,8 @@ pub fn spawn(cmd: &mut Command) -> Result<(Child, PtyReader, PtyWriter), Error> 
     fcntl(&master, FcntlArg::F_SETFL(flags | OFlag::O_NONBLOCK))?;
 
     let slave = slave_path(&master)?;
-    let master = Arc::new(AsyncFd::new(master)?);
+    // Safety: `PtyMaster` owns its descriptor and closes it only on drop.
+    let master = Arc::new(unsafe { AsyncFd::register(master) }.map_err(io::Error::from)?);
 
     // Safety: between fork and exec the hook makes only async-signal-safe
     // calls (setsid, open, ioctl, dup2, close) and allocates nothing — the

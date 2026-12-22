@@ -926,17 +926,8 @@ impl Vfs for LocalVfs {
                     }
                 }
 
-                if meta.atime.is_some() || meta.mtime.is_some() {
-                    let current_meta = std::fs::symlink_metadata(&path)?;
-                    let atime = meta.atime.map_or_else(
-                        || filetime::FileTime::from_last_access_time(&current_meta),
-                        filetime::FileTime::from_system_time,
-                    );
-                    let mtime = meta.mtime.map_or_else(
-                        || filetime::FileTime::from_last_modification_time(&current_meta),
-                        filetime::FileTime::from_system_time,
-                    );
-                    filetime::set_symlink_file_times(&path, atime, mtime)?;
+                if let Some(times) = file_times(&meta) {
+                    std::fs::set_times_nofollow(&path, times)?;
                 }
             }
             #[cfg(windows)]
@@ -944,17 +935,8 @@ impl Vfs for LocalVfs {
                 // Local Windows builds don't surface POSIX mode/uid/gid bits
                 // (`get_metadata` returns them as `None`), so we only honor
                 // atime/mtime — everything else is a no-op.
-                if meta.atime.is_some() || meta.mtime.is_some() {
-                    let current_meta = std::fs::symlink_metadata(&path)?;
-                    let atime = meta.atime.map_or_else(
-                        || filetime::FileTime::from_last_access_time(&current_meta),
-                        filetime::FileTime::from_system_time,
-                    );
-                    let mtime = meta.mtime.map_or_else(
-                        || filetime::FileTime::from_last_modification_time(&current_meta),
-                        filetime::FileTime::from_system_time,
-                    );
-                    filetime::set_file_times(&path, atime, mtime)?;
+                if let Some(times) = file_times(&meta) {
+                    std::fs::set_times(&path, times)?;
                 }
             }
             Ok(())
@@ -1781,6 +1763,21 @@ async fn notify_changed(
 #[cfg(not(target_os = "macos"))]
 fn watch_err(e: notify::Error) -> Error {
     Error::custom(e.to_string())
+}
+
+/// The times `meta` sets, if any; the others are left as they are.
+fn file_times(meta: &VfsMetadata) -> Option<std::fs::FileTimes> {
+    if meta.atime.is_none() && meta.mtime.is_none() {
+        return None;
+    }
+    let mut times = std::fs::FileTimes::new();
+    if let Some(atime) = meta.atime {
+        times = times.set_accessed(atime);
+    }
+    if let Some(mtime) = meta.mtime {
+        times = times.set_modified(mtime);
+    }
+    Some(times)
 }
 
 #[cfg(unix)]

@@ -231,7 +231,7 @@ export default function ConnectRemote({
     f.connectionName = edit?.name ?? defaultProfileName(f);
     f.nameEdited = !!edit;
     f.hostAccess =
-      edit?.host_access ?? runtimeState?.connect.host_access ?? true;
+      edit?.host_access ?? runtimeState?.connect?.host_access ?? true;
     return f;
   });
   const firstInputRef = useRef<HTMLInputElement>(null);

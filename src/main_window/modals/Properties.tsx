@@ -32,7 +32,7 @@ function formatUserGroup(
   isSingle: boolean,
 ): string {
   if (!ug) return isSingle ? "-" : "(mixed)";
-  if ("name" in ug) {
+  if (ug.name !== undefined) {
     return id != null ? `${ug.name} (${id})` : ug.name;
   }
   return String(ug.id);

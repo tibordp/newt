@@ -687,34 +687,6 @@ mod terminate_guard {
     }
 }
 
-pub fn detect_theme() -> Option<tauri::Theme> {
-    #[cfg(target_os = "linux")]
-    {
-        use gio::prelude::SettingsExt;
-
-        if let Ok(settings) =
-            std::panic::catch_unwind(|| gio::Settings::new("org.gnome.desktop.interface"))
-        {
-            // Try freedesktop color-scheme first (GNOME 42+, KDE, etc.)
-            let color_scheme = settings.string("color-scheme");
-            if color_scheme.contains("prefer-dark") {
-                return Some(tauri::Theme::Dark);
-            }
-            if color_scheme.contains("prefer-light") || color_scheme.contains("default") {
-                return Some(tauri::Theme::Light);
-            }
-
-            // Fallback: check gtk-theme name for "-dark" suffix
-            let gtk_theme = settings.string("gtk-theme").to_lowercase();
-            if gtk_theme.contains("-dark") {
-                return Some(tauri::Theme::Dark);
-            }
-        }
-    }
-
-    None
-}
-
 /// The smallest any window may be made, in logical pixels.
 pub(crate) const MIN_WINDOW_SIZE: (f64, f64) = (400.0, 300.0);
 
@@ -722,6 +694,11 @@ pub(crate) const MIN_WINDOW_SIZE: (f64, f64) = (400.0, 300.0);
 /// in a PDF, a script — is cancelled, and a web or mail link opens in the
 /// default browser or mail client instead; requests for a new window are
 /// handled the same way.
+///
+/// WebView2's own shortcuts (Ctrl+P, Ctrl+F, F5, …) and its autofill popover
+/// are off too: the shortcuts fire whenever the page lets a key through, and
+/// Chromium ignores `autocomplete="off"` for many kinds of field. DevTools'
+/// shortcuts go with them; debug builds have the Debug dialog's button.
 pub(crate) fn confine_webview<'a, M: Manager<tauri::Wry>>(
     builder: tauri::WebviewWindowBuilder<'a, tauri::Wry, M>,
     app_handle: &tauri::AppHandle,
@@ -762,48 +739,9 @@ pub(crate) fn confine_webview<'a, M: Manager<tauri::Wry>>(
             }
             tauri::webview::NewWindowResponse::Deny
         })
+        .browser_accelerator_keys(false)
+        .general_autofill_enabled(false)
 }
-
-/// Turn off the browser-isms WebView2 (Edge Chromium) ships enabled:
-///
-/// * Autofill — a "saved info" popover appears over text inputs (path
-///   bar, rename dialog, …). `autocomplete="off"` only partially
-///   suppresses it — Chromium ignores it for many field kinds — so turn
-///   the feature off at the settings level (`ICoreWebView2Settings4`).
-/// * Browser accelerator keys — Ctrl+P (print!), Ctrl+F, F5, Ctrl+S, …
-///   fire whenever the frontend doesn't consume the keydown
-///   (`ICoreWebView2Settings3`). Editing keys (Ctrl+C/V/X/A) are
-///   unaffected. This also kills F12/Ctrl+Shift+I for DevTools; debug
-///   builds keep the Debug dialog's Toggle DevTools button (F12 opens
-///   the dialog — the app command, not the browser accelerator).
-///
-/// Each cast no-ops independently if the installed runtime is too old.
-#[cfg(windows)]
-pub(crate) fn tune_webview_settings(window: &tauri::WebviewWindow) {
-    use webview2_com::Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2Settings3, ICoreWebView2Settings4,
-    };
-    use windows::core::Interface;
-
-    let _ = window.with_webview(|pw| unsafe {
-        let Ok(core) = pw.controller().CoreWebView2() else {
-            return;
-        };
-        let Ok(settings) = core.Settings() else {
-            return;
-        };
-        if let Ok(s3) = settings.cast::<ICoreWebView2Settings3>() {
-            let _ = s3.SetAreBrowserAcceleratorKeysEnabled(false);
-        }
-        if let Ok(s4) = settings.cast::<ICoreWebView2Settings4>() {
-            let _ = s4.SetIsGeneralAutofillEnabled(false);
-            let _ = s4.SetIsPasswordAutosaveEnabled(false);
-        }
-    });
-}
-
-#[cfg(not(windows))]
-pub(crate) fn tune_webview_settings(_window: &tauri::WebviewWindow) {}
 
 /// Spawn a task that keeps `window`'s title-bar theme in sync with the
 /// theme preference. Shared by the main window and the child
@@ -819,12 +757,7 @@ pub(crate) fn spawn_theme_sync(
     let window = window.clone();
     tauri::async_runtime::spawn(async move {
         while prefs_rx.changed().await.is_ok() {
-            let theme = prefs
-                .load()
-                .appearance
-                .theme
-                .to_tauri_theme()
-                .or_else(detect_theme);
+            let theme = prefs.load().appearance.theme.to_tauri_theme();
             if window.set_theme(theme).is_err() {
                 break;
             }

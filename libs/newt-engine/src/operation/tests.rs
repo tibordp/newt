@@ -3481,7 +3481,7 @@ async fn test_create_archive_zip_round_trip() {
     let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
 
     let names: Vec<String> = (0..archive.len())
-        .map(|i| archive.by_index(i).unwrap().name().to_string())
+        .map(|i| archive.by_index(i).unwrap().name().unwrap().to_string())
         .collect();
     assert!(names.contains(&"data/".to_string()));
     assert!(names.contains(&"data/empty/".to_string()));

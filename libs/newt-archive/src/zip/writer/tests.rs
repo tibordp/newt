@@ -46,13 +46,13 @@ fn basic_entries() {
     assert_eq!(archive.len(), 3);
 
     let dir = archive.by_index(0).unwrap();
-    assert_eq!(dir.name(), "dir/");
+    assert_eq!(dir.name().unwrap(), "dir/");
     assert!(dir.is_dir());
     assert_eq!(dir.unix_mode().unwrap() & 0o7777, 0o750);
     drop(dir);
 
     let mut file = archive.by_index(1).unwrap();
-    assert_eq!(file.name(), "dir/データ.bin");
+    assert_eq!(file.name().unwrap(), "dir/データ.bin");
     assert_eq!(file.compression(), zip::CompressionMethod::Deflated);
     assert_eq!(file.unix_mode().unwrap() & 0o7777, 0o640);
     let mut data = Vec::new();

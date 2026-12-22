@@ -82,7 +82,7 @@ export function parseTimeBound(text: string): Parsed<TimeBound> {
 }
 
 export function formatTimeBound(bound: TimeBound): string {
-  if ("date" in bound) return bound.date.date;
+  if (bound.date) return bound.date.date;
   const { seconds } = bound.ago;
   const [n, [name]] = DURATION_UNITS.find(
     ([n]) => seconds >= n && seconds % n === 0,

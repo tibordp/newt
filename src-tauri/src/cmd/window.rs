@@ -36,8 +36,7 @@ fn build_child_window(
         .load()
         .appearance
         .theme
-        .to_tauri_theme()
-        .or_else(crate::detect_theme);
+        .to_tauri_theme();
 
     let mut builder = crate::appearance::window_chrome(crate::confine_webview(
         tauri::WebviewWindowBuilder::new(app_handle, &label, tauri::WebviewUrl::App(url.into())),
@@ -63,7 +62,6 @@ fn build_child_window(
     // that no `WindowEvent::Destroyed` ever cleans up. The webview hasn't
     // started loading at this point, so no IPC has fired yet.
     let window = builder.build()?;
-    crate::tune_webview_settings(&window);
     crate::appearance::window_built(&window, visible);
 
     // Live title-bar updates on theme-preference changes. (Webview

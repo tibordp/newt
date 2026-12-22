@@ -8,6 +8,7 @@ import {
 } from "../../lib/bindings";
 import { ACTION_LABELS, CONFLICT_RESOLUTIONS } from "../issueActions";
 import { safe, safeCommand } from "../../lib/ipc";
+import { complete } from "../../lib/types";
 import { CommonDialogProps, ModalDataOf } from "./ModalContent";
 import {
   DialogShell,
@@ -96,12 +97,12 @@ export default function CopyMove({
   cancel,
   context,
 }: CopyMoveProps) {
-  const [options, setOptions] = useState<CopyOptions>({
-    ...defaults,
+  const [options, setOptions] = useState<Required<CopyOptions>>({
+    ...complete(defaults),
     create_symlink: false,
     follow_symlinks: false,
     object_storage_class: object_destination
-      ? defaults.object_storage_class
+      ? complete(defaults).object_storage_class
       : null,
     object_canned_acl: null,
   });

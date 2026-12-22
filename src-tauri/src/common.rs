@@ -25,18 +25,8 @@ pub enum Error {
 macro_rules! specta_as {
     ($wrapper:ty => $wire:ty) => {
         impl specta::Type for $wrapper {
-            fn inline(
-                types: &mut specta::TypeCollection,
-                generics: specta::Generics,
-            ) -> specta::DataType {
-                <$wire as specta::Type>::inline(types, generics)
-            }
-
-            fn reference(
-                types: &mut specta::TypeCollection,
-                generics: &[specta::DataType],
-            ) -> specta::datatype::reference::Reference {
-                <$wire as specta::Type>::reference(types, generics)
+            fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+                <$wire as specta::Type>::definition(types)
             }
         }
     };
@@ -55,8 +45,8 @@ impl tauri::ipc::IpcResponse for RawBytes {
 }
 
 impl specta::Type for RawBytes {
-    fn inline(_: &mut specta::TypeCollection, _: specta::Generics) -> specta::DataType {
-        specta::DataType::Unknown
+    fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+        specta_typescript::Unknown::<()>::definition(types)
     }
 }
 
@@ -95,7 +85,7 @@ fn split_raw_args(body: &[u8]) -> Option<(&[u8], &[u8])> {
 }
 
 impl<T> specta::function::FunctionArg for RawArgs<T> {
-    fn to_datatype(_: &mut specta::TypeCollection) -> Option<specta::DataType> {
+    fn to_datatype(_: &mut specta::Types) -> Option<specta::datatype::DataType> {
         None
     }
 }
@@ -121,11 +111,8 @@ impl serde::Serialize for Error {
 // Error is wire-encoded as a plain string (see Serialize above), so as far as
 // the frontend is concerned it's just a string. Tell specta the same.
 impl specta::Type for Error {
-    fn inline(
-        _type_collection: &mut specta::TypeCollection,
-        _generics: specta::Generics<'_>,
-    ) -> specta::datatype::DataType {
-        String::inline(_type_collection, _generics)
+    fn definition(types: &mut specta::Types) -> specta::datatype::DataType {
+        String::definition(types)
     }
 }
 
