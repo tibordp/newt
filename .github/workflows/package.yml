@@ -388,7 +388,7 @@ jobs:
       - name: Install tauri-cli
         run: |
           curl -fsSL --retry 3 -o cargo-tauri.zip \
-            https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.11.4/cargo-tauri-aarch64-apple-darwin.zip
+            https://github.com/tauri-apps/tauri/releases/download/tauri-cli-v2.13.1/cargo-tauri-aarch64-apple-darwin.zip
           # Homebrew's rustup, which the runner image has, doesn't create it.
           mkdir -p "$HOME/.cargo/bin"
           tar -xf cargo-tauri.zip -C "$HOME/.cargo/bin" cargo-tauri
