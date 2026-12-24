@@ -100,9 +100,7 @@ pub(super) fn write(path: &std::path::Path, property: &Attribute) -> Result<(), 
                 let (uid, gid) = if matches!(property, Attribute::OwnerName(_)) {
                     (
                         nix::unistd::User::from_name(name)?
-                            .ok_or_else(|| {
-                                Error::custom(format!("destination user {name} does not exist"))
-                            })?
+                            .ok_or_else(|| Error::custom(format!("there is no user named {name}")))?
                             .uid
                             .as_raw(),
                         !0,
@@ -112,7 +110,7 @@ pub(super) fn write(path: &std::path::Path, property: &Attribute) -> Result<(), 
                         !0,
                         nix::unistd::Group::from_name(name)?
                             .ok_or_else(|| {
-                                Error::custom(format!("destination group {name} does not exist"))
+                                Error::custom(format!("there is no group named {name}"))
                             })?
                             .gid
                             .as_raw(),

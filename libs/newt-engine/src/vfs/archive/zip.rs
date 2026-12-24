@@ -607,6 +607,7 @@ fn build_tree(
             modified: entry.modified,
             accessed: entry.accessed,
             created: entry.created,
+            changed: None,
             key: None,
             source: None,
         };

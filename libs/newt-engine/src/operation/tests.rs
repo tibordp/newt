@@ -7,7 +7,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::operation::*;
 use crate::test_support::{FailureSpec, MockRefusal, MockVfs, MockVfsConfig};
-use crate::vfs::{PropertyChange, VfsRegistry};
+use crate::vfs::{PropertyChange, UserGroup, VfsRegistry};
 use newt_common::path::PathBuf;
 use newt_common::path::{VfsId, VfsPath};
 
@@ -3003,8 +3003,8 @@ async fn test_set_metadata_uid_gid() {
         OperationRequest::ChangeProperties {
             paths: vec![vfs_path("/a.txt"), vfs_path("/b.txt")],
             change: PropertyChange {
-                uid: Some(500),
-                gid: Some(600),
+                owner: Some(UserGroup::Id(500)),
+                group: Some(UserGroup::Id(600)),
                 ..Default::default()
             },
             recursive: false,
@@ -3039,8 +3039,8 @@ async fn test_set_metadata_uid_gid_recursive() {
         OperationRequest::ChangeProperties {
             paths: vec![vfs_path("/mydir")],
             change: PropertyChange {
-                uid: Some(500),
-                gid: Some(600),
+                owner: Some(UserGroup::Id(500)),
+                group: Some(UserGroup::Id(600)),
                 ..Default::default()
             },
             recursive: true,
@@ -3090,8 +3090,8 @@ async fn test_set_metadata_uid_gid_error_skip() {
         OperationRequest::ChangeProperties {
             paths: vec![vfs_path("/a.txt"), vfs_path("/b.txt")],
             change: PropertyChange {
-                uid: Some(500),
-                gid: Some(600),
+                owner: Some(UserGroup::Id(500)),
+                group: Some(UserGroup::Id(600)),
                 ..Default::default()
             },
             recursive: false,
@@ -3124,7 +3124,7 @@ async fn an_owner_and_a_mode_changed_together_keep_set_uid() {
             paths: vec![vfs_path("/a")],
             change: PropertyChange {
                 mode_set: 0o020,
-                uid: Some(500),
+                owner: Some(UserGroup::Id(500)),
                 ..Default::default()
             },
             recursive: false,

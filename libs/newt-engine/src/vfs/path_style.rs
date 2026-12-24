@@ -88,6 +88,8 @@ pub fn stream_path(path: &Path, name: &str, streams: NamedStreams) -> Result<Pat
 struct MountMeta {
     style: PathStyle,
     streams: NamedStreams,
+    /// Whether the filesystem lets a file's created time be set.
+    sets_created: bool,
     /// Human-readable mount target (agent mounts: the container name,
     /// host, or pod). `None` for style-only metas.
     label: Option<String>,
@@ -96,12 +98,20 @@ struct MountMeta {
     kind: Option<String>,
 }
 
-/// Encode `mount_meta` carrying the path style and the stream convention,
-/// as the owner of the filesystem describes it.
-pub fn encode_mount_meta(style: PathStyle, streams: NamedStreams) -> Vec<u8> {
+/// Whether the OS this process was compiled for can set a file's created
+/// time; Linux only reports it.
+pub(super) const HOST_SETS_CREATED: bool = cfg!(any(target_os = "macos", windows));
+
+/// The `mount_meta` of this process's own filesystem.
+pub fn host_mount_meta() -> Vec<u8> {
+    encode_mount_meta(PathStyle::host(), NamedStreams::host(), HOST_SETS_CREATED)
+}
+
+fn encode_mount_meta(style: PathStyle, streams: NamedStreams, sets_created: bool) -> Vec<u8> {
     bincode::serialize(&MountMeta {
         style,
         streams,
+        sets_created,
         label: None,
         kind: None,
     })
@@ -122,6 +132,12 @@ pub fn mount_named_streams(meta: &[u8]) -> NamedStreams {
     bincode::deserialize::<MountMeta>(meta)
         .map(|m| m.streams)
         .unwrap_or_default()
+}
+
+/// Whether `mount_meta` says created times can be set; not for a
+/// style-only meta.
+pub fn sets_created_from_meta(meta: &[u8]) -> bool {
+    bincode::deserialize::<MountMeta>(meta).is_ok_and(|m| m.sets_created)
 }
 
 /// The display label from `mount_meta`, if one was recorded.
@@ -168,7 +184,7 @@ impl PathStyle {
 
     /// Encode for `mount_meta`, style only.
     pub fn encode(self) -> Vec<u8> {
-        encode_mount_meta(self, NamedStreams::None)
+        encode_mount_meta(self, NamedStreams::None, false)
     }
 
     /// Decode from `mount_meta`. Empty / legacy / unparseable ⇒ `Unix`:
@@ -455,10 +471,11 @@ mod tests {
 
     #[test]
     fn a_relabelled_meta_keeps_what_its_owner_said() {
-        let owner = encode_mount_meta(PathStyle::Windows, NamedStreams::Ntfs);
+        let owner = encode_mount_meta(PathStyle::Windows, NamedStreams::Ntfs, true);
         let meta = relabel_mount_meta(&owner, "SSH", "box");
         assert_eq!(PathStyle::from_mount_meta(&meta), PathStyle::Windows);
         assert_eq!(mount_named_streams(&meta), NamedStreams::Ntfs);
+        assert!(sets_created_from_meta(&meta));
         assert_eq!(mount_meta_kind(&meta).as_deref(), Some("SSH"));
         assert_eq!(mount_meta_label(&meta).as_deref(), Some("box"));
         assert_eq!(

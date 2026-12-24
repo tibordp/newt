@@ -39,7 +39,7 @@ pub use mount::{
     VfsManagerRemote, VfsRegistryManager, sniff_mount_request,
 };
 pub use path_style::{
-    NamedStreams, PathStyle, encode_mount_meta, mount_meta_kind, mount_meta_label,
+    NamedStreams, PathStyle, host_mount_meta, mount_meta_kind, mount_meta_label,
     mount_named_streams, relabel_mount_meta, unix_breadcrumbs, unix_display_path,
 };
 pub use progress::{
@@ -204,6 +204,15 @@ pub trait VfsDescriptor: Send + Sync + std::fmt::Debug {
     /// `Vfs::write_range`: overwrite bytes in place. Object stores cannot.
     fn can_write_range(&self) -> bool;
     fn can_set_metadata(&self) -> bool;
+    /// Whether `Vfs::set_metadata` takes `VfsMetadata::created`.
+    fn can_set_created(&self, _mount_meta: &[u8]) -> bool {
+        false
+    }
+    /// Whether an owner or group can be set by account name
+    /// (`Attribute::OwnerName` / `GroupName`), not only by number.
+    fn can_set_owner_by_name(&self, _mount_meta: &[u8]) -> bool {
+        false
+    }
 
     // --- Delete ---
     fn can_remove(&self) -> bool;
@@ -392,13 +401,14 @@ pub trait VfsDescriptor: Send + Sync + std::fmt::Debug {
 // VfsMetadata — for metadata preservation in copy
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize, specta::Type)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
 pub struct VfsMetadata {
     pub permissions: Option<u32>,
     pub uid: Option<u32>,
     pub gid: Option<u32>,
     pub atime: Option<SystemTime>,
     pub mtime: Option<SystemTime>,
+    pub created: Option<SystemTime>,
 }
 
 impl VfsMetadata {
@@ -413,20 +423,13 @@ impl VfsMetadata {
                 _ => None,
             }
         }
-        fn time(ms: i64) -> Option<SystemTime> {
-            let d = std::time::Duration::from_millis(ms.unsigned_abs());
-            if ms >= 0 {
-                SystemTime::UNIX_EPOCH.checked_add(d)
-            } else {
-                SystemTime::UNIX_EPOCH.checked_sub(d)
-            }
-        }
         Self {
             permissions: file.mode.as_ref().map(|m| m.0),
             uid: id(file.user.as_ref()),
             gid: id(file.group.as_ref()),
-            atime: file.accessed.and_then(time),
-            mtime: file.modified.and_then(time),
+            atime: file.accessed.and_then(crate::vfs::file::from_unix),
+            mtime: file.modified.and_then(crate::vfs::file::from_unix),
+            created: file.created.and_then(crate::vfs::file::from_unix),
         }
     }
 }

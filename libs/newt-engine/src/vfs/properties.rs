@@ -14,7 +14,9 @@ use newt_common::Error;
 use newt_common::path::Path;
 use serde::{Deserialize, Serialize};
 
-use super::{Vfs, VfsMetadata};
+use super::attributes::Attribute;
+use super::file::from_unix;
+use super::{UserGroup, Vfs, VfsMetadata};
 
 // ---------------------------------------------------------------------------
 // Sheet
@@ -148,8 +150,12 @@ pub struct PropertyChange {
     pub mode_set: u32,
     /// Mode bits to force off.
     pub mode_clear: u32,
-    pub uid: Option<u32>,
-    pub gid: Option<u32>,
+    pub owner: Option<UserGroup>,
+    pub group: Option<UserGroup>,
+    /// Times in Unix milliseconds.
+    pub modified: Option<i64>,
+    pub accessed: Option<i64>,
+    pub created: Option<i64>,
     /// Edits to the property sheet.
     pub sheet: PropertyPatch,
 }
@@ -160,38 +166,56 @@ impl PropertyChange {
     }
 }
 
-/// The part of `change` that isn't the sheet, through `set_metadata`.
+/// The part of `change` that isn't the sheet, through `set_metadata` and
+/// `write_attribute`.
 pub async fn apply_fixed_part<V: Vfs + ?Sized>(
     vfs: &V,
     path: &Path,
     change: &PropertyChange,
 ) -> Result<(), Error> {
-    let permissions = if change.mode_set != 0 || change.mode_clear != 0 {
-        let file = vfs.file_info(path, false).await?;
-        if file.is_symlink() {
-            // A link's own mode is fixed or meaningless; its target is
-            // changed as itself, if it's selected.
-            None
-        } else {
-            let mode = file.mode.ok_or_else(Error::not_supported)?;
-            Some((mode.0 | change.mode_set) & !change.mode_clear)
-        }
-    } else {
-        None
+    let time = |ms: Option<i64>| {
+        ms.map(|ms| from_unix(ms).ok_or_else(|| Error::custom("the time is out of range")))
+            .transpose()
     };
-    if permissions.is_none() && change.uid.is_none() && change.gid.is_none() {
+    let mut meta = VfsMetadata {
+        atime: time(change.accessed)?,
+        mtime: time(change.modified)?,
+        created: time(change.created)?,
+        ..Default::default()
+    };
+
+    // Read before the owner changes, which drops set-UID and set-GID.
+    if change.mode_set != 0 || change.mode_clear != 0 {
+        let file = vfs.file_info(path, false).await?;
+        // A link's own mode is fixed or meaningless; its target is changed
+        // as itself, if it's selected.
+        if !file.is_symlink() {
+            let mode = file.mode.ok_or_else(Error::not_supported)?;
+            meta.permissions = Some((mode.0 | change.mode_set) & !change.mode_clear);
+        }
+    }
+
+    match &change.owner {
+        Some(UserGroup::Name(name)) => {
+            vfs.write_attribute(path, &Attribute::OwnerName(name.clone()))
+                .await?
+        }
+        Some(UserGroup::Id(id)) => meta.uid = Some(*id),
+        None => {}
+    }
+    match &change.group {
+        Some(UserGroup::Name(name)) => {
+            vfs.write_attribute(path, &Attribute::GroupName(name.clone()))
+                .await?
+        }
+        Some(UserGroup::Id(id)) => meta.gid = Some(*id),
+        None => {}
+    }
+
+    if meta == VfsMetadata::default() {
         return Ok(());
     }
-    vfs.set_metadata(
-        path,
-        &VfsMetadata {
-            permissions,
-            uid: change.uid,
-            gid: change.gid,
-            ..Default::default()
-        },
-    )
-    .await
+    vfs.set_metadata(path, &meta).await
 }
 
 // ---------------------------------------------------------------------------

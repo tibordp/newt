@@ -126,6 +126,14 @@ impl VfsDescriptor for RemoteVfsDescriptor {
     fn stream_path(&self, path: &Path, name: &str, mount_meta: &[u8]) -> Result<PathBuf, Error> {
         super::path_style::stream_path(path, name, super::mount_named_streams(mount_meta))
     }
+
+    fn can_set_created(&self, mount_meta: &[u8]) -> bool {
+        super::path_style::sets_created_from_meta(mount_meta)
+    }
+
+    fn can_set_owner_by_name(&self, mount_meta: &[u8]) -> bool {
+        PathStyle::from_mount_meta(mount_meta) == PathStyle::Unix
+    }
 }
 
 pub static REMOTE_VFS_DESCRIPTOR: RemoteVfsDescriptor = RemoteVfsDescriptor;

@@ -8,14 +8,14 @@ use newt_engine::quick_open::QuickOpenOptions;
 use newt_engine::vfs::{File, PathStyle};
 use tauri::Manager;
 
-use super::{MODE_MASK, usergroup_id};
+use super::MODE_MASK;
 use crate::common::Error;
 use crate::main_window::batch_rename::{BatchRenameFilter, BatchRenameSession};
 use crate::main_window::pane::FilterMode;
 use crate::main_window::quick_open::QuickOpenRun;
 use crate::main_window::{
     MainWindowContext, ModalContext, ModalData, ModalDataKind, PaneHandle, PropertySheetState,
-    VfsTarget, VfsTargetKind,
+    SharedTime, VfsTarget, VfsTargetKind,
 };
 
 /// Every dialog the host can open. Serialized as snake_case so the frontend
@@ -248,11 +248,16 @@ pub async fn dialog(
                         has_mode: mode.is_some(),
                         owner: dir_entry.and_then(|f| f.user.clone()),
                         group: dir_entry.and_then(|f| f.group.clone()),
-                        owner_id: dir_entry.and_then(|f| usergroup_id(f.user.as_ref())),
-                        group_id: dir_entry.and_then(|f| usergroup_id(f.group.as_ref())),
-                        modified: dir_entry.and_then(|f| f.modified),
-                        accessed: dir_entry.and_then(|f| f.accessed),
-                        created: dir_entry.and_then(|f| f.created),
+                        can_set_owner_by_name: descriptor
+                            .as_ref()
+                            .is_some_and(|(d, meta)| d.can_set_owner_by_name(meta)),
+                        modified: SharedTime::of(dir_entry.map(|f| f.modified)),
+                        accessed: SharedTime::of(dir_entry.map(|f| f.accessed)),
+                        created: SharedTime::of(dir_entry.map(|f| f.created)),
+                        can_set_created: descriptor
+                            .as_ref()
+                            .is_some_and(|(d, meta)| d.can_set_created(meta)),
+                        changed: SharedTime::of(dir_entry.map(|f| f.changed)),
                         sheet,
                         fs_stats,
                     }
@@ -310,11 +315,12 @@ pub async fn dialog(
                         has_mode: false,
                         owner: None,
                         group: None,
-                        owner_id: None,
-                        group_id: None,
+                        can_set_owner_by_name: false,
                         modified: None,
                         accessed: None,
                         created: None,
+                        can_set_created: false,
+                        changed: None,
                         sheet: PropertySheetState::Hidden,
                         fs_stats,
                     }
@@ -334,10 +340,12 @@ pub async fn dialog(
                     // the dereferenced paths.
                     let keys = pane.effective_selection_keys();
 
-                    let can_set_metadata = ctx
+                    let descriptor = ctx
                         .vfs_info()
                         .ok()
-                        .and_then(|vi| vi.descriptor(pane.path().vfs_id))
+                        .and_then(|vi| vi.descriptor(pane.path().vfs_id));
+                    let can_set_metadata = descriptor
+                        .as_ref()
                         .is_some_and(|(d, _)| d.can_set_metadata());
 
                     // Sheet capability follows the *dereferenced* paths'
@@ -429,16 +437,6 @@ pub async fn dialog(
                         None
                     };
 
-                    let owner_id = owner.as_ref().and_then(|u| usergroup_id(Some(u)));
-                    let group_id = group.as_ref().and_then(|g| usergroup_id(Some(g)));
-
-                    // Timestamps: only for single file
-                    let (modified, accessed, created) = if files.len() == 1 {
-                        (files[0].modified, files[0].accessed, files[0].created)
-                    } else {
-                        (None, None, None)
-                    };
-
                     // Fetch sheets from file entries only where directories
                     // are synthetic (S3 prefixes — nothing to head); the
                     // apply still targets the whole selection, so recursive
@@ -482,11 +480,16 @@ pub async fn dialog(
                         has_mode,
                         owner,
                         group,
-                        owner_id,
-                        group_id,
-                        modified,
-                        accessed,
-                        created,
+                        can_set_owner_by_name: descriptor
+                            .as_ref()
+                            .is_some_and(|(d, meta)| d.can_set_owner_by_name(meta)),
+                        modified: SharedTime::of(files.iter().map(|f| f.modified)),
+                        accessed: SharedTime::of(files.iter().map(|f| f.accessed)),
+                        created: SharedTime::of(files.iter().map(|f| f.created)),
+                        can_set_created: descriptor
+                            .as_ref()
+                            .is_some_and(|(d, meta)| d.can_set_created(meta)),
+                        changed: SharedTime::of(files.iter().map(|f| f.changed)),
                         sheet,
                         fs_stats: None,
                     }

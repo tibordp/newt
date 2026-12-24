@@ -49,6 +49,7 @@ fn object_file(name: &str, obj: &aws_sdk_s3::types::Object) -> File {
         modified,
         accessed: None,
         created: None,
+        changed: None,
         key: None,
         source: None,
     }
@@ -584,6 +585,7 @@ impl S3Vfs {
                 modified: None,
                 accessed: None,
                 created,
+                changed: None,
                 key: None,
                 source: None,
             });
@@ -741,6 +743,7 @@ impl S3Vfs {
                             modified: None,
                             accessed: None,
                             created: None,
+                            changed: None,
                             key: None,
                             source: None,
                         });
@@ -1000,6 +1003,7 @@ impl Vfs for S3Vfs {
             modified,
             accessed: None,
             created: None,
+            changed: None,
             key: None,
             source: None,
         })

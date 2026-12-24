@@ -561,6 +561,7 @@ fn metadata_to_file(
             .accessed()
             .map(|t| sftp_time_to_system_time(t).to_unix()),
         created: None,
+        changed: None,
         key: None,
         source: None,
     }
@@ -1125,6 +1126,7 @@ impl Vfs for SftpVfs {
             gid: meta.gid(),
             atime: meta.accessed().map(sftp_time_to_system_time),
             mtime: meta.modified().map(sftp_time_to_system_time),
+            created: None,
         })
     }
 
@@ -1133,6 +1135,16 @@ impl Vfs for SftpVfs {
         use openssh_sftp_client::metadata::MetaDataBuilder;
 
         debug!("sftp: set_metadata {}", path);
+        if meta.created.is_some() {
+            return Err(Error::not_supported());
+        }
+        // 32 bits of seconds since 1970 is all the protocol carries.
+        let time = |t: Option<SystemTime>| {
+            t.map(UnixTimeStamp::new)
+                .transpose()
+                .map_err(|_| Error::custom("SFTP can't set a time this far from the present"))
+        };
+        let (atime, mtime) = (time(meta.atime)?, time(meta.mtime)?);
         self.check_alive()?;
         let mut fs = self.sftp.fs();
 
@@ -1156,21 +1168,17 @@ impl Vfs for SftpVfs {
             .map_err(sftp_err)?;
         }
 
-        let sets_times = meta.atime.is_some() || meta.mtime.is_some();
+        let sets_times = atime.is_some() || mtime.is_some();
         if meta.permissions.is_some() || sets_times {
             let mut sftp_meta = MetaDataBuilder::new();
             if let Some(permissions) = meta.permissions {
                 sftp_meta.permissions(mode_to_permissions(permissions));
             }
             if sets_times {
-                let atime = meta
-                    .atime
-                    .and_then(|t| UnixTimeStamp::new(t).ok())
+                let atime = atime
                     .or_else(|| current.accessed())
                     .unwrap_or(UnixTimeStamp::unix_epoch());
-                let mtime = meta
-                    .mtime
-                    .and_then(|t| UnixTimeStamp::new(t).ok())
+                let mtime = mtime
                     .or_else(|| current.modified())
                     .unwrap_or(UnixTimeStamp::unix_epoch());
                 sftp_meta.time(atime, mtime);

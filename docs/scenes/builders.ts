@@ -48,6 +48,7 @@ export function file(name: string, fields: Partial<File> = {}): File {
     modified: null,
     accessed: null,
     created: null,
+    changed: null,
     key: null,
     source: null,
     ...fields,

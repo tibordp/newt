@@ -621,6 +621,28 @@ pub struct AssociationFocus {
     pub exists: bool,
 }
 
+/// A time of the files in the Properties dialog, in Unix milliseconds.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum SharedTime {
+    Same(i64),
+    /// The files' times differ, or only some have one.
+    Mixed,
+}
+
+impl SharedTime {
+    /// `None` when no file has the time.
+    pub fn of(times: impl IntoIterator<Item = Option<i64>>) -> Option<Self> {
+        let mut times = times.into_iter();
+        let first = times.next()?;
+        if times.all(|time| time == first) {
+            first.map(Self::Same)
+        } else {
+            Some(Self::Mixed)
+        }
+    }
+}
+
 // One short-lived instance exists at a time; the size spread between
 // variants doesn't matter.
 #[allow(clippy::large_enum_variant)]
@@ -662,13 +684,14 @@ pub enum ModalDataKind {
         has_mode: bool,
         owner: Option<UserGroup>,
         group: Option<UserGroup>,
-        /// Owner UID (resolved from name if needed)
-        owner_id: Option<u32>,
-        /// Group GID (resolved from name if needed)
-        group_id: Option<u32>,
-        modified: Option<i64>,
-        accessed: Option<i64>,
-        created: Option<i64>,
+        /// Whether an owner or group can be given by name, not only by number.
+        can_set_owner_by_name: bool,
+        modified: Option<SharedTime>,
+        accessed: Option<SharedTime>,
+        created: Option<SharedTime>,
+        can_set_created: bool,
+        /// `File::changed`.
+        changed: Option<SharedTime>,
         sheet: PropertySheetState,
         /// Volume stats + classification. `Some` only for a volume root
         /// (DirectoryProperties at a root, or the RootProperties dialog).

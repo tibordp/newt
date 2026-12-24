@@ -3,10 +3,12 @@ import {
   commands,
   type FsStats,
   type PropertyPatchOp,
+  type SharedTime,
   type UserGroup,
 } from "../../lib/bindings";
 import { VOLUME_KIND_LABELS } from "../utils";
 import { safe } from "../../lib/ipc";
+import { dateTimeInput, type DateTimeInput } from "../../lib/datetimeInput";
 import { formatDateTime } from "../../lib/datetime";
 import { usePreferences } from "../../lib/preferences";
 import { useLocale } from "../../lib/locale";
@@ -19,24 +21,23 @@ import {
   DialogHeader,
   DialogBody,
   DialogFooter,
+  DialogSubmitButton,
 } from "./primitives";
 import styles from "./Properties.module.scss";
 import { visibleName } from "../../lib/bidi";
 import { modeToApply } from "./permissions";
+import { parseUserGroup, readField } from "./propertyFields";
 
 type PropertiesProps = CommonDialogProps & ModalDataOf<"properties">;
 
-function formatUserGroup(
-  ug: UserGroup | null,
-  id: number | null,
-  isSingle: boolean,
-): string {
-  if (!ug) return isSingle ? "-" : "(mixed)";
-  if (ug.name !== undefined) {
-    return id != null ? `${ug.name} (${id})` : ug.name;
-  }
-  return String(ug.id);
+const MIXED = "(mixed)";
+
+function formatUserGroup(ug: UserGroup | null, isSingle: boolean): string {
+  if (!ug) return isSingle ? "-" : MIXED;
+  return userGroupText(ug);
 }
+
+const userGroupText = (ug: UserGroup) => ug.name ?? String(ug.id);
 
 /// Prefixed size followed by the exact byte count.
 function formatSize(
@@ -47,15 +48,6 @@ function formatSize(
   if (bytes == null) return "-";
   if (bytes < 1000) return `${bytes.toLocaleString(locale)} bytes`;
   return `${formatBytes(bytes, units, locale)} (${bytes.toLocaleString(locale)} bytes)`;
-}
-
-function formatTimestamp(
-  ms: number | null,
-  dateFmt?: string,
-  timeFmt?: string,
-): string {
-  if (ms == null) return "-";
-  return formatDateTime(Number(ms), dateFmt, timeFmt);
 }
 
 const PERM_CLASSES = ["Owner", "Group", "Other"];
@@ -179,60 +171,53 @@ function PermissionEditor({
   );
 }
 
-// Owner/group editor: "leave unchanged" | enter a numeric ID
-type OwnerEditState = {
-  enabled: boolean;
-  value: string;
-};
-
-function OwnerEditor({
+function EditField({
   label,
-  inputLabel,
-  state,
+  shown,
+  edit,
+  invalid,
+  mixed,
   onChange,
+  children,
 }: {
   label: string;
-  inputLabel: string;
-  state: OwnerEditState;
-  onChange: (s: OwnerEditState) => void;
+  shown: string;
+  edit: string | null;
+  invalid: boolean;
+  mixed: boolean;
+  onChange: (text: string) => void;
+  children?: React.ReactNode;
 }) {
+  const id = useId();
   return (
-    <div className={styles.ownerEditor}>
-      <label className={styles.ownerLabel}>
-        <input
-          type="checkbox"
-          checked={state.enabled}
-          onChange={(e) => onChange({ ...state, enabled: e.target.checked })}
-        />
-        {label}
-      </label>
-      {state.enabled && (
-        <input
-          type="text"
-          inputMode="numeric"
-          className={styles.ownerInput}
-          placeholder="numeric ID"
-          aria-label={inputLabel}
-          aria-invalid={
-            state.value.trim() !== "" && parseOwnerId(state.value) === null
-          }
-          value={state.value}
-          autoComplete="off"
-          autoCorrect="off"
-          onChange={(e) => onChange({ ...state, value: e.target.value })}
-        />
-      )}
+    <div className={styles.editRow}>
+      <label htmlFor={id}>{label}</label>
+      <input
+        id={id}
+        type="text"
+        value={edit ?? shown}
+        placeholder={mixed ? MIXED : undefined}
+        aria-invalid={invalid}
+        autoComplete="off"
+        autoCorrect="off"
+        autoCapitalize="off"
+        spellCheck={false}
+        onChange={(e) => onChange(e.target.value)}
+      />
+      {children}
     </div>
   );
 }
 
-function parseOwnerId(value: string): number | null {
-  const trimmed = value.trim();
-  if (!trimmed) return null;
-  if (!/^\d+$/.test(trimmed)) return null;
-  const num = Number(trimmed);
-  return num <= 0xffffffff ? num : null;
-}
+type TimeField = "modified" | "accessed" | "created";
+const TIME_LABELS: Record<TimeField, string> = {
+  modified: "Modified",
+  accessed: "Accessed",
+  created: "Created",
+};
+
+const timeText = (time: SharedTime | null, input: DateTimeInput) =>
+  time && time !== "mixed" ? input.format(time.same) : "";
 
 function InfoRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -297,11 +282,12 @@ export default function Properties({
   has_mode,
   owner,
   group,
-  owner_id,
-  group_id,
+  can_set_owner_by_name,
   modified,
   accessed,
   created,
+  can_set_created,
+  changed,
   sheet,
   fs_stats,
   cancel,
@@ -312,13 +298,12 @@ export default function Properties({
   const [recursive, setRecursive] = useState(false);
   const [crossMountPoints, setCrossMountPoints] = useState(false);
   const [sheetOps, setSheetOps] = useState<PropertyPatchOp[]>([]);
-  const [ownerEdit, setOwnerEdit] = useState<OwnerEditState>({
-    enabled: false,
-    value: "",
-  });
-  const [groupEdit, setGroupEdit] = useState<OwnerEditState>({
-    enabled: false,
-    value: "",
+  const [ownerEdit, setOwnerEdit] = useState<string | null>(null);
+  const [groupEdit, setGroupEdit] = useState<string | null>(null);
+  const [timeEdits, setTimeEdits] = useState<Record<TimeField, string | null>>({
+    modified: null,
+    accessed: null,
+    created: null,
   });
   const preferences = usePreferences();
   const locale = useLocale();
@@ -327,6 +312,8 @@ export default function Properties({
   const timeFormat = preferences?.settings?.appearance?.time_format;
   const isSingle = paths.length === 1;
   const permHeaderId = useId();
+  const ownershipHeaderId = useId();
+  const timesHeaderId = useId();
   const hasDirs = is_dir || paths.length > 1;
 
   const octalDisplay = useMemo(() => {
@@ -345,26 +332,59 @@ export default function Properties({
     return chars.join("");
   }, [modeSet, modeClear]);
 
+  const canEditMode = can_set_metadata && has_mode;
+  const times = { modified, accessed, created };
+  const timeFields = (Object.keys(TIME_LABELS) as TimeField[]).filter(
+    (field) => times[field] !== null,
+  );
+  const editableTimes = timeFields.filter(
+    (field) => can_set_metadata && (field !== "created" || can_set_created),
+  );
+  const canEdit = canEditMode || editableTimes.length > 0;
+
+  const timeInput = useMemo(
+    () => dateTimeInput(dateFormat, timeFormat, locale),
+    [dateFormat, timeFormat, locale],
+  );
+  const ownerText = owner ? userGroupText(owner) : "";
+  const groupText = group ? userGroupText(group) : "";
+  const parseOwner = (text: string) =>
+    parseUserGroup(text, can_set_owner_by_name);
+  const newOwner = readField(ownerEdit, ownerText, recursive, parseOwner);
+  const newGroup = readField(groupEdit, groupText, recursive, parseOwner);
+  const readTime = (field: TimeField) =>
+    readField(
+      timeEdits[field],
+      timeText(times[field], timeInput),
+      recursive,
+      timeInput.parse,
+    );
+  const newTimes = {
+    modified: readTime("modified"),
+    accessed: readTime("accessed"),
+    created: readTime("created"),
+  };
+
+  const ownershipInvalid = newOwner.invalid || newGroup.invalid;
+  const timesInvalid = timeFields.some((field) => newTimes[field].invalid);
+  const otherEdits =
+    newOwner.value !== null ||
+    newGroup.value !== null ||
+    timeFields.some((field) => newTimes[field].value !== null) ||
+    sheetOps.length > 0;
   const modeChanged =
     modeSet !== initialModeSet || modeClear !== initialModeClear;
-  const ownerChanged = ownerEdit.enabled && ownerEdit.value.trim() !== "";
-  const groupChanged = groupEdit.enabled && groupEdit.value.trim() !== "";
-  // An ID that isn't one would change nothing; Apply waits for a number.
-  const ownershipInvalid =
-    (ownerChanged && parseOwnerId(ownerEdit.value) === null) ||
-    (groupChanged && parseOwnerId(groupEdit.value) === null);
-  const isDirty =
-    modeChanged || ownerChanged || groupChanged || sheetOps.length > 0;
+  const canApply =
+    !ownershipInvalid &&
+    !timesInvalid &&
+    (modeChanged || otherEdits || (recursive && canEditMode));
 
   function onApply() {
-    const mode = canEdit
+    const mode = canEditMode
       ? modeToApply(
           { set: initialModeSet, clear: initialModeClear },
           { set: modeSet, clear: modeClear },
-          {
-            recursive,
-            otherEdits: ownerChanged || groupChanged || sheetOps.length > 0,
-          },
+          { recursive, otherEdits },
         )
       : { set: 0, clear: 0 };
     safe(
@@ -374,8 +394,11 @@ export default function Properties({
         {
           mode_set: mode.set,
           mode_clear: mode.clear,
-          uid: ownerChanged ? parseOwnerId(ownerEdit.value) : null,
-          gid: groupChanged ? parseOwnerId(groupEdit.value) : null,
+          owner: newOwner.value,
+          group: newGroup.value,
+          modified: newTimes.modified.value,
+          accessed: newTimes.accessed.value,
+          created: newTimes.created.value,
           sheet: { ops: sheetOps },
         },
         recursive,
@@ -384,9 +407,13 @@ export default function Properties({
     );
   }
 
+  const showTime = (time: SharedTime | null) =>
+    time && time !== "mixed"
+      ? formatDateTime(time.same, dateFormat, timeFormat, locale)
+      : MIXED;
+
   const typeLabel = symlink ? "Symbolic link" : is_dir ? "Directory" : "File";
 
-  const canEdit = can_set_metadata && has_mode;
   const sheetEditable =
     sheet.status === "loaded" &&
     sheet.sheet.groups.some((g) => g.fields.some((f) => f.editable));
@@ -396,7 +423,12 @@ export default function Properties({
       : null;
 
   return (
-    <DialogShell>
+    <DialogShell
+      onSubmit={(e) => {
+        e.preventDefault();
+        onApply();
+      }}
+    >
       <DialogHeader
         title={
           isSingle ? "Properties" : `Properties \u2014 ${visibleName(name)}`
@@ -437,42 +469,35 @@ export default function Properties({
                   value={formatSize(allocated_size, units, locale)}
                 />
               )}
-              {(owner != null || !isSingle) && (
+              {!canEditMode && (owner != null || !isSingle) && (
                 <InfoRow
                   label="Owner"
-                  value={formatUserGroup(owner, owner_id, isSingle)}
+                  value={formatUserGroup(owner, isSingle)}
                 />
               )}
-              {(group != null || !isSingle) && (
+              {!canEditMode && (group != null || !isSingle) && (
                 <InfoRow
                   label="Group"
-                  value={formatUserGroup(group, group_id, isSingle)}
+                  value={formatUserGroup(group, isSingle)}
                 />
               )}
             </dl>
-            {isSingle &&
-              (modified != null || accessed != null || created != null) && (
-                <dl className={styles.infoList}>
-                  {modified != null && (
+            {(timeFields.length > editableTimes.length || changed != null) && (
+              <dl className={styles.infoList}>
+                {timeFields
+                  .filter((field) => !editableTimes.includes(field))
+                  .map((field) => (
                     <InfoRow
-                      label="Modified"
-                      value={formatTimestamp(modified, dateFormat, timeFormat)}
+                      key={field}
+                      label={TIME_LABELS[field]}
+                      value={showTime(times[field])}
                     />
-                  )}
-                  {accessed != null && (
-                    <InfoRow
-                      label="Accessed"
-                      value={formatTimestamp(accessed, dateFormat, timeFormat)}
-                    />
-                  )}
-                  {created != null && (
-                    <InfoRow
-                      label="Created"
-                      value={formatTimestamp(created, dateFormat, timeFormat)}
-                    />
-                  )}
-                </dl>
-              )}
+                  ))}
+                {changed != null && (
+                  <InfoRow label="Changed" value={showTime(changed)} />
+                )}
+              </dl>
+            )}
             {(hard_links != null || inode != null || device_id != null) && (
               <dl className={styles.infoList}>
                 {hard_links != null && (
@@ -493,36 +518,108 @@ export default function Properties({
 
           {canEdit && (
             <div className={styles.permSection}>
-              <div id={permHeaderId} className={styles.permSectionHeader}>
-                Permissions
-              </div>
-              <PermissionEditor
-                labelledBy={permHeaderId}
-                modeSet={modeSet}
-                modeClear={modeClear}
-                onChange={(s, c) => {
-                  setModeSet(s);
-                  setModeClear(c);
-                }}
-              />
-              <div className={styles.octalDisplay}>
-                <span className="sr-only">Octal mode </span>
-                <code>{octalDisplay}</code>
-              </div>
+              {canEditMode && (
+                <>
+                  <div id={permHeaderId} className={styles.permSectionHeader}>
+                    Permissions
+                  </div>
+                  <PermissionEditor
+                    labelledBy={permHeaderId}
+                    modeSet={modeSet}
+                    modeClear={modeClear}
+                    onChange={(s, c) => {
+                      setModeSet(s);
+                      setModeClear(c);
+                    }}
+                  />
+                  <div className={styles.octalDisplay}>
+                    <span className="sr-only">Octal mode </span>
+                    <code>{octalDisplay}</code>
+                  </div>
 
-              <div className={styles.permSectionHeader}>Ownership</div>
-              <OwnerEditor
-                label="Set owner"
-                inputLabel="New owner"
-                state={ownerEdit}
-                onChange={setOwnerEdit}
-              />
-              <OwnerEditor
-                label="Set group"
-                inputLabel="New group"
-                state={groupEdit}
-                onChange={setGroupEdit}
-              />
+                  <div
+                    id={ownershipHeaderId}
+                    className={styles.permSectionHeader}
+                  >
+                    Ownership
+                  </div>
+                  <div
+                    className={styles.editGrid}
+                    role="group"
+                    aria-labelledby={ownershipHeaderId}
+                  >
+                    <EditField
+                      label="Owner"
+                      shown={ownerText}
+                      edit={ownerEdit}
+                      invalid={newOwner.invalid}
+                      mixed={owner === null}
+                      onChange={setOwnerEdit}
+                    />
+                    <EditField
+                      label="Group"
+                      shown={groupText}
+                      edit={groupEdit}
+                      invalid={newGroup.invalid}
+                      mixed={group === null}
+                      onChange={setGroupEdit}
+                    />
+                  </div>
+                  {ownershipInvalid && (
+                    <div className={styles.editNote} role="alert">
+                      {can_set_owner_by_name
+                        ? "Not a valid numeric ID"
+                        : "Only numeric IDs can be set here"}
+                    </div>
+                  )}
+                </>
+              )}
+
+              {editableTimes.length > 0 && (
+                <>
+                  <div id={timesHeaderId} className={styles.permSectionHeader}>
+                    Times
+                  </div>
+                  <div
+                    className={styles.editGrid}
+                    role="group"
+                    aria-labelledby={timesHeaderId}
+                  >
+                    {editableTimes.map((field) => {
+                      const setText = (text: string) =>
+                        setTimeEdits((edits) => ({ ...edits, [field]: text }));
+                      const now = () => timeInput.format(Date.now());
+                      return (
+                        <EditField
+                          key={field}
+                          label={TIME_LABELS[field]}
+                          shown={timeText(times[field], timeInput)}
+                          edit={timeEdits[field]}
+                          invalid={newTimes[field].invalid}
+                          mixed={times[field] === "mixed"}
+                          // WebKit's Tab passes over the button on a Mac.
+                          onChange={(text) =>
+                            setText(/^\s*now$/i.test(text) ? now() : text)
+                          }
+                        >
+                          <button
+                            type="button"
+                            aria-label={`Set ${TIME_LABELS[field]} to now`}
+                            onClick={() => setText(now())}
+                          >
+                            Now
+                          </button>
+                        </EditField>
+                      );
+                    })}
+                  </div>
+                  {timesInvalid && (
+                    <div className={styles.editNote} role="alert">
+                      Type a time like 2026-01-31 15:04, or “now”
+                    </div>
+                  )}
+                </>
+              )}
             </div>
           )}
         </div>
@@ -559,15 +656,9 @@ export default function Properties({
         }
       >
         {(canEdit || sheetEditable) && (
-          <button
-            type="button"
-            className="suggested"
-            onClick={onApply}
-            disabled={ownershipInvalid || (!isDirty && !(recursive && canEdit))}
-            autoFocus
-          >
+          <DialogSubmitButton disabled={!canApply} autoFocus>
             Apply
-          </button>
+          </DialogSubmitButton>
         )}
       </DialogFooter>
     </DialogShell>

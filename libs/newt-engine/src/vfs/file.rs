@@ -122,6 +122,9 @@ pub struct File {
     pub modified: Option<i64>,
     pub accessed: Option<i64>,
     pub created: Option<i64>,
+    /// When the contents or metadata last changed (`st_ctime`). The
+    /// system's own record: nothing can set it.
+    pub changed: Option<i64>,
     /// Directory-scoped identifier. When `None`, `name` is used as the
     /// identifier — the common case. Set explicitly by synthetic VFSes
     /// (e.g. flat search results, where `name` is the basename for display
@@ -159,6 +162,7 @@ impl File {
             modified: None,
             accessed: None,
             created: None,
+            changed: None,
             key: None,
             source: None,
         }
@@ -306,6 +310,16 @@ pub struct FileChunk {
 /// `SystemTime` → the millisecond epoch timestamps carried on `File`.
 pub trait ToUnix {
     fn to_unix(&self) -> i64;
+}
+
+/// The time `ms` Unix milliseconds stand for, if the platform can hold it.
+pub fn from_unix(ms: i64) -> Option<std::time::SystemTime> {
+    let d = std::time::Duration::from_millis(ms.unsigned_abs());
+    if ms >= 0 {
+        std::time::SystemTime::UNIX_EPOCH.checked_add(d)
+    } else {
+        std::time::SystemTime::UNIX_EPOCH.checked_sub(d)
+    }
 }
 
 impl ToUnix for std::time::SystemTime {

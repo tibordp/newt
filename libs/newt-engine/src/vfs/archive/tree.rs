@@ -394,6 +394,7 @@ pub(super) fn build_directory_tree_from_iluvatar(
             modified: mtime_to_i64(entry.mtime),
             accessed: None,
             created: None,
+            changed: None,
             key: None,
             source: None,
         };

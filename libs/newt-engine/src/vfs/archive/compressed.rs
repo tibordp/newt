@@ -395,6 +395,7 @@ fn single_entry_tree(name: &str, size: Option<u64>) -> DirectoryTree {
         modified: None,
         accessed: None,
         created: None,
+        changed: None,
         key: None,
         source: None,
         attributes: None,

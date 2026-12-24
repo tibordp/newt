@@ -28,7 +28,6 @@ pub mod terminal;
 pub mod vfs;
 pub mod window;
 
-use newt_engine::vfs::UserGroup;
 use tauri::Manager;
 use tauri::WebviewWindow;
 use tauri::Wry;
@@ -55,13 +54,6 @@ const MODE_MASK: u32 = 0o7777;
 // ---------------------------------------------------------------------------
 // Shared helpers
 // ---------------------------------------------------------------------------
-
-fn usergroup_id(ug: Option<&UserGroup>) -> Option<u32> {
-    match ug {
-        Some(UserGroup::Id(id)) => Some(*id),
-        _ => None,
-    }
-}
 
 fn show_prewarmed(window: &WebviewWindow) {
     let _ = window.show();

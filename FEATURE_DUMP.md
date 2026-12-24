@@ -699,17 +699,16 @@ Hard links are archived as independent file copies.
 
 ### Properties (Alt+Enter)
 
-Modal dialog showing file metadata. Supports single files and multi-file selections. The Unix permission/ownership editor appears only where the filesystem can change metadata and the entries have Unix modes — not on S3, in archives, or for local Windows files; VFSes with extended properties (S3) still get their own editable sheet groups (see below).
+Modal dialog showing file metadata. Supports single files and multi-file selections. The Unix permission/ownership editor appears only where the filesystem can change metadata and the entries have Unix modes — not on S3, in archives, or for local Windows files; the times can be edited wherever metadata can, local Windows files included; VFSes with extended properties (S3) still get their own editable sheet groups (see below).
 
-**Information displayed** (Name, Type, the link target and the timestamps for a single entry only):
+**Information displayed** (Name, Type and the link target for a single entry only):
 - Name
 - Size (human-readable + exact byte count)
 - Size on disk (allocated bytes, `st_blocks`-based) — shown when the VFS reports it (local Unix files); diverges from Size for sparse files. Multi-select sums it the same way as Size.
 - Type (file / directory / symlink)
 - Symlink target path (if applicable; "target unknown" for a link whose target can't be read)
-- Owner (name and numeric ID when available, e.g., "root (0)"; "(mixed)" across a selection that differs)
-- Group (name and numeric ID; likewise)
-- Modified, Accessed, Created timestamps (in `appearance.date_format` / `time_format`, else the locale's)
+- Owner and Group, by name where one is known, else the numeric ID ("(mixed)" across a selection that differs)
+- Modified, Accessed, Created and, on Unix filesystems, Changed (`ctime`: when the contents or metadata last changed, which nothing can set), in `appearance.date_format` / `time_format`, else the locale's; "(mixed)" across a selection that differs
 
 The mode shows only in the permission editor, so where metadata can't be changed (archives, S3) it isn't shown.
 - Hard links, Inode, Device (single selection, Unix filesystems only — rows hidden when the VFS doesn't report them)
@@ -720,15 +719,17 @@ The mode shows only in the permission editor, so where metadata can't be changed
 - Octal notation display — shows "?" for indeterminate digit positions.
 - Mask-based application: only explicitly set/cleared bits are modified; indeterminate bits are preserved per-file.
 
-**Ownership editor**:
-- Separate checkboxes to enable owner/group editing.
-- Text input takes a numeric UID / GID; anything else (an account name — names aren't resolved) keeps Apply disabled.
+**Ownership editor**: Owner and Group are text fields showing the current values, taking an account name or a numeric ID (all digits is always an ID). Names are looked up on the machine that has the files; one that doesn't exist is an error to skip or retry. SFTP knows only numbers, so there a name keeps Apply disabled. The static Linux agent looks names up in `/etc/passwd` and `/etc/group`, so accounts from a directory service may need their number.
 
-**Applying**: everything edited in the dialog — permissions, ownership, extended properties — goes out as one operation (progress, per-item retry/skip, cancel between files), each file getting its whole change at once. The owner and group are set before the permissions, so the Set UID and Set GID boxes hold when changed along with the ownership; a change of ownership alone clears those bits on files wherever the system does, as `chown` does.
+**Times editor**: Modified and Accessed can be edited wherever metadata can be changed, over SFTP and in remote sessions too; Created on macOS and Windows (Linux has no way to set it, and in a remote session on a Mac it is only shown). A time is typed in the format it is shown in, or as `2026-01-31 15:04:05` (seconds, or the whole time of day, may be left out) in the user's time zone; **Now**, or typing `now`, fills in the current time. Where the configured format can't be read back — no year or a two-digit one, a 12-hour clock without AM/PM, a weekday, a non-Gregorian calendar — the field shows the ISO form instead. SFTP carries times from 1970 to 2106 only; others are an error.
+
+In all of these fields, only what was edited is applied: across a selection that differs the field is empty with "(mixed)" as a hint, and a field left or made empty changes nothing. With **Apply recursively**, typing the value already shown applies it to everything inside. Enter in a field applies.
+
+**Applying**: everything edited in the dialog — permissions, ownership, times, extended properties — goes out as one operation (progress, per-item retry/skip, cancel between files), each file getting its whole change at once. The owner and group are set before the permissions, so the Set UID and Set GID boxes hold when changed along with the ownership; a change of ownership alone clears those bits on files wherever the system does, as `chown` does.
 
 **Symlinks**: a permissions change never reaches a link's target — a link's own mode is left alone (it is fixed on Linux and unused elsewhere), whether the link was selected or met in a recursive walk; ownership changes apply to the link itself (`lchown`).
 
-**Apply recursively** checkbox (for a directory or any multi-selection): Applies permissions and ownership changes to all contents. The whole tree gets the permissions the dialog shows (the determinate bits), whether or not they were edited — so setting Execute to indeterminate first keeps files and folders as they are in that respect. A change of only the owner or group leaves every mode alone. The walk stays out of filesystems mounted under the selection (a `chmod -R` that runs onto a mounted volume rewrites the whole volume's permissions), raising the same Skip-only `MountPoint` issue as Delete; **Descend into mount points**, shown beside it once Apply recursively is ticked and forgotten when the dialog closes, walks in. Applies to sheet edits too. Where nothing can be edited, the dialog's only button is Close.
+**Apply recursively** checkbox (for a directory or any multi-selection): Applies permission, ownership and time changes to all contents. The whole tree gets the permissions the dialog shows (the determinate bits), whether or not they were edited — so setting Execute to indeterminate first keeps files and folders as they are in that respect. A change of only something else (owner, group, times) leaves every mode alone. The walk stays out of filesystems mounted under the selection (a `chmod -R` that runs onto a mounted volume rewrites the whole volume's permissions), raising the same Skip-only `MountPoint` issue as Delete; **Descend into mount points**, shown beside it once Apply recursively is ticked and forgotten when the dialog closes, walks in. Applies to sheet edits too. Where nothing can be edited, the dialog's only button is Close.
 
 **Extended properties (property sheets)**: VFSes that advertise `has_extended_properties` contribute extra editable groups below the generic metadata. The sheet is schema-driven — the backend describes fields (text, choice, key-value map, grant list) and one generic renderer edits them all; no per-VFS frontend code. Sheets load after the dialog opens (loading placeholder → filled in place), so Alt+Enter never stalls on network calls. Multi-select folds per-field: equal values show, differing ones show as mixed/indeterminate and are left untouched unless edited; grant lists fold whole (differing lists offer an explicit "replace on all"). The **Apply recursively** checkbox extends to sheet edits (per-prefix apply on S3, skipping synthetic directory entries).
 

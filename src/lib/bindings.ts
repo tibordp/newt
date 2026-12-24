@@ -1735,6 +1735,11 @@ export type File = {
 	accessed: number | null,
 	created: number | null,
 	/**
+	 *  When the contents or metadata last changed (`st_ctime`). The
+	 *  system's own record: nothing can set it.
+	 */
+	changed: number | null,
+	/**
 	 *  Directory-scoped identifier. When `None`, `name` is used as the
 	 *  identifier — the common case. Set explicitly by synthetic VFSes
 	 *  (e.g. flat search results, where `name` is the basename for display
@@ -2032,13 +2037,14 @@ export type ModalDataKind = { type: "create_directory"; data: {
 	has_mode: boolean,
 	owner: UserGroup | null,
 	group: UserGroup | null,
-	/**  Owner UID (resolved from name if needed) */
-	owner_id: number | null,
-	/**  Group GID (resolved from name if needed) */
-	group_id: number | null,
-	modified: number | null,
-	accessed: number | null,
-	created: number | null,
+	/**  Whether an owner or group can be given by name, not only by number. */
+	can_set_owner_by_name: boolean,
+	modified: SharedTime | null,
+	accessed: SharedTime | null,
+	created: SharedTime | null,
+	can_set_created: boolean,
+	/**  `File::changed`. */
+	changed: SharedTime | null,
 	sheet: PropertySheetState,
 	/**
 	 *  Volume stats + classification. `Some` only for a volume root
@@ -2562,8 +2568,12 @@ export type PropertyChange = {
 	mode_set: number,
 	/**  Mode bits to force off. */
 	mode_clear: number,
-	uid: number | null,
-	gid: number | null,
+	owner: UserGroup | null,
+	group: UserGroup | null,
+	/**  Times in Unix milliseconds. */
+	modified: number | null,
+	accessed: number | null,
+	created: number | null,
 	/**  Edits to the property sheet. */
 	sheet: PropertyPatch,
 };
@@ -2953,6 +2963,11 @@ export type SearchParams = {
 	 */
 	content_size_cap: number,
 };
+
+/**  A time of the files in the Properties dialog, in Unix milliseconds. */
+export type SharedTime = { same: number } | 
+/**  The files' times differ, or only some have one. */
+"mixed";
 
 /**  Which unit system displayed sizes use. */
 export type SizeUnits = 

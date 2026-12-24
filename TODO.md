@@ -107,7 +107,8 @@ Release engineering:
 Correctness and UX:
 
 - Huge directories: sync commands do O(n) work on the main thread shared by all windows, and a streaming listing is re-cloned and re-sorted every 100 ms under the view-state lock.
-- Properties: owner and group take numeric IDs only (no account names); Windows has no attribute editor. Superseded by the Properties rework: show everything Newt can tell about a file, folder or volume and edit everything but contents, in tabs, with folder size from the du enricher. Design: `design_docs/DESIGN_PROPERTIES_DIALOG.md`.
+- Properties: Windows has no attribute editor. Superseded by the Properties rework: show everything Newt can tell about a file, folder or volume and edit everything but contents, in tabs, with folder size from the du enricher. Design: `design_docs/DESIGN_PROPERTIES_DIALOG.md`.
+- A remote session's root mount is described by an assumed `PathStyle::Unix.encode()` (`main_window/session.rs`), not by the agent's own `Vfs::mount_meta`. So in a remote session on a Mac, Properties doesn't offer to set created times.
 - Bidi formatting characters show as U+FFFD in the file list, the path bar, Delete, Copy/Move, Properties and operation prompts, but not yet in the window title (set from Rust), Rename, Quick View, the viewer and editor, or palettes.
 
 

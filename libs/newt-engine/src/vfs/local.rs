@@ -28,8 +28,8 @@ use super::path_style::{
     unified_root_from_meta,
 };
 use super::{
-    Breadcrumb, DisplayPathMatch, MetadataTraits, NamedStreams, PathStyle, RegisteredDescriptor,
-    RootInfo, Vfs, VfsAsyncWriter, VfsDescriptor, VfsMetadata, VfsRandomReader, VfsSpaceInfo,
+    Breadcrumb, DisplayPathMatch, MetadataTraits, PathStyle, RegisteredDescriptor, RootInfo, Vfs,
+    VfsAsyncWriter, VfsDescriptor, VfsMetadata, VfsRandomReader, VfsSpaceInfo,
 };
 
 /// Files-per-batch streamed to the host during a directory listing. Smaller
@@ -134,6 +134,14 @@ impl VfsDescriptor for LocalVfsDescriptor {
 
     fn stream_path(&self, path: &Path, name: &str, mount_meta: &[u8]) -> Result<PathBuf, Error> {
         super::path_style::stream_path(path, name, super::mount_named_streams(mount_meta))
+    }
+
+    fn can_set_created(&self, mount_meta: &[u8]) -> bool {
+        super::path_style::sets_created_from_meta(mount_meta)
+    }
+
+    fn can_set_owner_by_name(&self, mount_meta: &[u8]) -> bool {
+        PathStyle::from_mount_meta(mount_meta) == PathStyle::Unix
     }
 }
 
@@ -428,7 +436,7 @@ impl Vfs for LocalVfs {
     /// agent for a remote session. So it stamps this binary's host style
     /// and the roots enumerated here, carried to whichever side renders.
     fn mount_meta(&self) -> Vec<u8> {
-        super::encode_mount_meta(PathStyle::host(), NamedStreams::host())
+        super::host_mount_meta()
     }
 
     async fn roots(&self) -> Result<Vec<RootInfo>, Error> {
@@ -478,6 +486,7 @@ impl Vfs for LocalVfs {
                                 modified: metadata.modified().map(|t| t.to_unix()).ok(),
                                 accessed: metadata.accessed().map(|t| t.to_unix()).ok(),
                                 created: metadata.created().map(|t| t.to_unix()).ok(),
+                                changed: changed_time(&metadata),
                                 key: None,
                                 source: None,
                             }
@@ -540,6 +549,7 @@ impl Vfs for LocalVfs {
                                 modified: metadata.modified().map(|t| t.to_unix()).ok(),
                                 accessed: metadata.accessed().map(|t| t.to_unix()).ok(),
                                 created: metadata.created().map(|t| t.to_unix()).ok(),
+                                changed: changed_time(&metadata),
                                 key: None,
                                 source: None,
                             }
@@ -571,6 +581,7 @@ impl Vfs for LocalVfs {
                                 modified: None,
                                 accessed: None,
                                 created: None,
+                                changed: None,
                                 key: None,
                                 source: None,
                             }
@@ -716,6 +727,7 @@ impl Vfs for LocalVfs {
                 modified: meta.modified().map(|t| t.to_unix()).ok(),
                 accessed: meta.accessed().map(|t| t.to_unix()).ok(),
                 created: meta.created().map(|t| t.to_unix()).ok(),
+                changed: changed_time(&meta),
                 key: None,
                 source: None,
             })
@@ -893,12 +905,16 @@ impl Vfs for LocalVfs {
                 gid,
                 atime: meta.accessed().ok(),
                 mtime: meta.modified().ok(),
+                created: meta.created().ok(),
             })
         })
         .await?
     }
 
     async fn set_metadata(&self, path: &Path, meta: &VfsMetadata) -> Result<(), Error> {
+        if meta.created.is_some() && !super::path_style::HOST_SETS_CREATED {
+            return Err(Error::not_supported());
+        }
         let path = path.to_native();
         let meta = meta.clone();
         tokio::task::spawn_blocking(move || {
@@ -934,9 +950,9 @@ impl Vfs for LocalVfs {
             {
                 // Local Windows builds don't surface POSIX mode/uid/gid bits
                 // (`get_metadata` returns them as `None`), so we only honor
-                // atime/mtime — everything else is a no-op.
+                // the times — everything else is a no-op.
                 if let Some(times) = file_times(&meta) {
-                    std::fs::set_times(&path, times)?;
+                    std::fs::set_times_nofollow(&path, times)?;
                 }
             }
             Ok(())
@@ -1765,9 +1781,27 @@ fn watch_err(e: notify::Error) -> Error {
     Error::custom(e.to_string())
 }
 
+/// `st_ctime` in Unix milliseconds.
+fn changed_time(meta: &std::fs::Metadata) -> Option<i64> {
+    #[cfg(unix)]
+    {
+        Some(meta.ctime() * 1000 + meta.ctime_nsec() / 1_000_000)
+    }
+    #[cfg(windows)]
+    {
+        let _ = meta;
+        None
+    }
+}
+
 /// The times `meta` sets, if any; the others are left as they are.
 fn file_times(meta: &VfsMetadata) -> Option<std::fs::FileTimes> {
-    if meta.atime.is_none() && meta.mtime.is_none() {
+    #[cfg(target_os = "macos")]
+    use std::os::darwin::fs::FileTimesExt;
+    #[cfg(windows)]
+    use std::os::windows::fs::FileTimesExt;
+
+    if meta.atime.is_none() && meta.mtime.is_none() && meta.created.is_none() {
         return None;
     }
     let mut times = std::fs::FileTimes::new();
@@ -1776,6 +1810,10 @@ fn file_times(meta: &VfsMetadata) -> Option<std::fs::FileTimes> {
     }
     if let Some(mtime) = meta.mtime {
         times = times.set_modified(mtime);
+    }
+    #[cfg(any(target_os = "macos", windows))]
+    if let Some(created) = meta.created {
+        times = times.set_created(created);
     }
     Some(times)
 }
@@ -1892,35 +1930,146 @@ mod write_range_tests {
 }
 
 #[cfg(all(test, unix))]
-mod set_metadata_tests {
+mod apply_properties_tests {
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
 
     use super::LocalVfs;
-    use crate::vfs::{Vfs, VfsMetadata};
+    use crate::vfs::{File, PropertyChange, UserGroup, Vfs};
     use newt_common::path::PathBuf;
 
-    #[tokio::test]
-    async fn a_group_and_a_set_uid_mode_go_together() {
-        let tmp = tempfile::tempdir().unwrap();
-        let file = tmp.path().join("tool");
-        std::fs::write(&file, b"x").unwrap();
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let gid = std::fs::metadata(&file).unwrap().gid();
+    struct Tool {
+        _tmp: tempfile::TempDir,
+        native: std::path::PathBuf,
+    }
 
-        LocalVfs::new()
-            .set_metadata(
-                &PathBuf::from_native(&file),
-                &VfsMetadata {
-                    permissions: Some(0o4755),
-                    gid: Some(gid),
-                    ..Default::default()
-                },
-            )
+    impl Tool {
+        /// A file this user owns, with the given mode.
+        fn new(mode: u32) -> Self {
+            let tmp = tempfile::tempdir().unwrap();
+            let native = tmp.path().join("tool");
+            std::fs::write(&native, b"x").unwrap();
+            std::fs::set_permissions(&native, std::fs::Permissions::from_mode(mode)).unwrap();
+            Self { _tmp: tmp, native }
+        }
+
+        fn gid(&self) -> u32 {
+            std::fs::metadata(&self.native).unwrap().gid()
+        }
+
+        fn mode(&self) -> u32 {
+            std::fs::metadata(&self.native).unwrap().mode() & 0o7777
+        }
+
+        async fn info(&self) -> File {
+            let path = PathBuf::from_native(&self.native);
+            LocalVfs::new().file_info(&path, false).await.unwrap()
+        }
+
+        async fn apply(&self, change: PropertyChange) -> Result<(), newt_common::Error> {
+            let path = PathBuf::from_native(&self.native);
+            LocalVfs::new().apply_properties(&path, &change).await
+        }
+    }
+
+    /// Setting a group, even the one a file has, drops its set-UID bit.
+    #[tokio::test]
+    async fn a_group_and_a_mode_set_together_keep_set_uid() {
+        let tool = Tool::new(0o4755);
+        let gid = tool.gid();
+        let mut groups = vec![UserGroup::Id(gid)];
+        if let Some(group) = nix::unistd::Group::from_gid(gid.into()).unwrap() {
+            groups.push(UserGroup::Name(group.name));
+        }
+        for group in groups {
+            tool.apply(PropertyChange {
+                mode_set: 0o4020,
+                group: Some(group.clone()),
+                ..Default::default()
+            })
             .await
             .unwrap();
+            assert_eq!(tool.mode(), 0o4775, "{group:?}");
+        }
+    }
 
-        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
-        assert_eq!(mode & 0o7777, 0o4755);
+    #[tokio::test]
+    async fn a_name_nobody_has_changes_nothing() {
+        let tool = Tool::new(0o644);
+        let before = tool.info().await;
+        let err = tool
+            .apply(PropertyChange {
+                mode_set: 0o020,
+                owner: Some(UserGroup::Name("no-such-account".into())),
+                modified: Some(0),
+                ..Default::default()
+            })
+            .await
+            .unwrap_err();
+        assert!(err.message.contains("no-such-account"), "{}", err.message);
+        assert_eq!(tool.mode(), 0o644);
+        assert_eq!(tool.info().await.modified, before.modified);
+    }
+
+    #[tokio::test]
+    async fn a_time_is_set_and_the_others_stay() {
+        let tool = Tool::new(0o644);
+        let before = tool.info().await;
+        // Before 1970, with a mode along.
+        tool.apply(PropertyChange {
+            mode_set: 0o020,
+            modified: Some(-86_400_000),
+            ..Default::default()
+        })
+        .await
+        .unwrap();
+        let after = tool.info().await;
+        assert_eq!(after.modified, Some(-86_400_000));
+        assert_eq!(after.accessed, before.accessed);
+        assert_eq!(tool.mode(), 0o664);
+        assert!(after.changed >= before.changed);
+    }
+
+    #[tokio::test]
+    async fn a_created_time_is_set_or_refused() {
+        let tool = Tool::new(0o644);
+        let result = tool
+            .apply(PropertyChange {
+                modified: Some(2_000),
+                created: Some(1_000),
+                ..Default::default()
+            })
+            .await;
+        if cfg!(target_os = "macos") {
+            result.unwrap();
+            let after = tool.info().await;
+            assert_eq!((after.created, after.modified), (Some(1_000), Some(2_000)));
+        } else {
+            assert_eq!(
+                result.unwrap_err().kind,
+                newt_common::ErrorKind::NotSupported
+            );
+            assert_ne!(tool.info().await.modified, Some(2_000));
+        }
+    }
+
+    #[tokio::test]
+    async fn a_links_times_are_its_own() {
+        let tool = Tool::new(0o644);
+        let before = tool.info().await;
+        let link = tool.native.with_file_name("link");
+        std::os::unix::fs::symlink(&tool.native, &link).unwrap();
+        let link = PathBuf::from_native(&link);
+        let vfs = LocalVfs::new();
+        let change = PropertyChange {
+            modified: Some(1_000),
+            ..Default::default()
+        };
+        vfs.apply_properties(&link, &change).await.unwrap();
+        assert_eq!(
+            vfs.file_info(&link, false).await.unwrap().modified,
+            Some(1_000)
+        );
+        assert_eq!(tool.info().await.modified, before.modified);
     }
 }
 

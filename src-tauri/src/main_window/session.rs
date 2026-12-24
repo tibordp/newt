@@ -1353,10 +1353,7 @@ pub(super) async fn connect(
     let root_meta = if connection_target.is_remote() {
         PathStyle::Unix.encode()
     } else {
-        newt_engine::vfs::encode_mount_meta(
-            PathStyle::host(),
-            newt_engine::vfs::NamedStreams::host(),
-        )
+        newt_engine::vfs::host_mount_meta()
     };
     let mut initial_mounted = HashMap::new();
     initial_mounted.insert(
@@ -1379,10 +1376,7 @@ pub(super) async fn connect(
         // the request so the agent's `RemoteVfs` answers descriptor queries
         // correctly, and round-trips back in the response for our own
         // bookkeeping.
-        let client_local_meta = newt_engine::vfs::encode_mount_meta(
-            PathStyle::host(),
-            newt_engine::vfs::NamedStreams::host(),
-        );
+        let client_local_meta = newt_engine::vfs::host_mount_meta();
         match services
             .vfs_manager
             .mount(newt_engine::vfs::MountRequest::Remote {

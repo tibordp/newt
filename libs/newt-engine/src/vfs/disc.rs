@@ -364,6 +364,7 @@ fn entry_to_file(e: &Entry) -> File {
         modified: e.modified,
         accessed: e.accessed,
         created: e.created,
+        changed: None,
         key: None,
         source: None,
     }
