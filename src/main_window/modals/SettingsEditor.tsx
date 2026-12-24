@@ -5,6 +5,7 @@ import { safe, unwrap } from "../../lib/ipc";
 import { ProblemText } from "../ConfigProblemsToast";
 import { PreferencesState } from "../../lib/preferences";
 import { useCommandShortcuts } from "../../lib/scopedBindings";
+import { MainWindowState } from "../types";
 import styles from "./SettingsEditor.module.scss";
 import { AssociationsEditor } from "./settings/AssociationsEditor";
 import { CommandsEditor } from "./settings/CommandsEditor";
@@ -33,6 +34,7 @@ export default function SettingsEditor({
   association,
   query,
   paneHandle,
+  state,
 }: {
   preferences: PreferencesState | null;
   canReveal: boolean;
@@ -41,6 +43,7 @@ export default function SettingsEditor({
   /// Open with the search holding this.
   query: string | null;
   paneHandle: PaneHandle | null;
+  state: MainWindowState | null;
 }) {
   const [filter, setFilter] = useState(query ?? "");
   const [problemsHidden, setProblemsHidden] = useState(false);
@@ -110,11 +113,11 @@ export default function SettingsEditor({
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
           onKeyDown={(e) => {
-            // From a typed pattern straight into its row's cells.
-            if (activeTab === "associations" && e.key === "ArrowDown") {
+            // Straight into what the search left.
+            if (e.key === "ArrowDown") {
               const cell = document
                 .getElementById(`${idBase}-panel`)
-                ?.querySelector<HTMLElement>("[data-cell]");
+                ?.querySelector<HTMLElement>("[data-cell], [role=listbox]");
               if (cell) {
                 e.preventDefault();
                 cell.focus();
@@ -124,12 +127,16 @@ export default function SettingsEditor({
           placeholder={
             activeTab === "associations"
               ? "Search patterns, or try a file name..."
-              : "Search settings..."
+              : activeTab === "commands"
+                ? "Search commands..."
+                : "Search settings..."
           }
           aria-label={
             activeTab === "associations"
               ? "Search associations"
-              : "Search settings"
+              : activeTab === "commands"
+                ? "Search commands"
+                : "Search settings"
           }
           // Change Association puts focus on its row instead.
           autoFocus={!association}
@@ -358,9 +365,10 @@ export default function SettingsEditor({
         )}
         {activeTab === "commands" && (
           <CommandsEditor
-            commands={preferences?.user_commands ?? []}
-            bindings={preferences?.bindings ?? []}
-            allCommands={preferences?.commands ?? []}
+            preferences={preferences}
+            filter={filter}
+            state={state}
+            paneHandle={paneHandle ?? state?.display_options.active_pane ?? 0}
           />
         )}
         {activeTab === "associations" && (

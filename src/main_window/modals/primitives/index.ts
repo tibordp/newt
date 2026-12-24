@@ -27,9 +27,14 @@ export {
   IconRestore,
   IconPaneSide,
   IconClose,
+  IconAdd,
+  IconDuplicate,
+  IconDelete,
+  IconMove,
 } from "./icons";
 export { MountLogView } from "./MountLog";
 export { editableNameEnd } from "./nameSelection";
 export { ProfileNameField } from "./ProfileNameField";
 export { useAsyncAction } from "./useAsyncAction";
 export type { AsyncAction, AsyncActionState } from "./useAsyncAction";
+export { Segmented } from "./Segmented";

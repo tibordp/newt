@@ -1170,3 +1170,101 @@ fn a_reload_that_is_not_toml_keeps_what_was_in_force() {
     good = PreferencesManager::load_and_resolve(dir.path(), None);
     assert_eq!(good.settings, AppPreferences::default());
 }
+
+const COMMANDS: &str = r#"# Mine.
+[appearance]
+show_hidden = true
+
+# Compiles it.
+[[command]]
+title = "Build"
+run = "make" # all of it
+key = "mod+b"
+note = "kept"
+
+[[bind]]
+key = "ctrl+a"
+command = "select_all"
+
+[[command]]
+title = "Test"
+run = 'make test'
+
+[[association]]
+match = "*.mk"
+enter = "command"
+command = "Build"
+"#;
+
+fn command(title: &str, run: &str) -> UserCommandEntry {
+    UserCommandEntry {
+        title: title.to_string(),
+        run: run.to_string(),
+        key: None,
+        terminal: false,
+        silent: false,
+        keep_terminal_open: false,
+        applies_to: None,
+    }
+}
+
+fn command_titles(content: &str) -> Vec<String> {
+    let doc: toml_edit::DocumentMut = content.parse().unwrap();
+    let titles = table_array(&doc, "command");
+    let titles = titles.iter().map(|t| t["title"].as_str().unwrap().into());
+    titles.collect()
+}
+
+#[test]
+fn editing_a_user_command_leaves_the_rest_as_written() {
+    let mut build = command("Build", "make");
+    build.key = Some(expand_mod("mod+b", Platform::HOST));
+    assert_eq!(
+        apply_update_user_command(COMMANDS, 0, &build).unwrap(),
+        COMMANDS
+    );
+
+    build.title = "Compile".into();
+    build.terminal = true;
+    let out = apply_update_user_command(COMMANDS, 0, &build).unwrap();
+    assert_eq!(
+        out,
+        COMMANDS
+            .replace("title = \"Build\"", "title = \"Compile\"")
+            .replace("note = \"kept\"\n", "note = \"kept\"\nterminal = true\n")
+            .replace("command = \"Build\"", "command = \"Compile\"")
+    );
+
+    build.terminal = false;
+    build.key = None;
+    let out = apply_update_user_command(&out, 0, &build).unwrap();
+    assert!(!out.contains("terminal") && !out.contains("mod+b"), "{out}");
+}
+
+#[test]
+fn user_commands_are_written_in_their_order() {
+    let new = command("New", "echo");
+    for (slot, expected) in [
+        (Some(0), ["New", "Build", "Test"]),
+        (Some(1), ["Build", "New", "Test"]),
+        (None, ["Build", "Test", "New"]),
+    ] {
+        let out = apply_add_user_command(COMMANDS, &new, slot).unwrap();
+        assert_eq!(command_titles(&out), expected, "{out}");
+        assert!(out.starts_with("# Mine.\n[appearance]"), "{out}");
+    }
+
+    let out = apply_move_user_command(COMMANDS, 0, 1).unwrap();
+    assert_eq!(command_titles(&out), ["Test", "Build"], "{out}");
+    // Its comment goes along.
+    assert!(out.contains("# Compiles it.\n[[command]]\ntitle = \"Build\""));
+    assert_eq!(apply_move_user_command(&out, 1, 0).unwrap(), COMMANDS);
+
+    let out = apply_remove_user_command(COMMANDS, 0).unwrap();
+    assert_eq!(command_titles(&out), ["Test"]);
+    let out = apply_remove_user_command(&out, 0).unwrap();
+    assert!(command_titles(&out).is_empty());
+
+    let first = apply_add_user_command("", &new, None).unwrap();
+    assert_eq!(first, "[[command]]\ntitle = \"New\"\nrun = \"echo\"\n");
+}

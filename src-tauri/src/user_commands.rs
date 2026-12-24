@@ -6,6 +6,7 @@ use crate::GlobalContext;
 use crate::common::Error;
 use crate::main_window::MainWindowContext;
 use crate::main_window::PaneHandle;
+use crate::preferences::schema::UserCommandEntry;
 
 #[cfg(unix)]
 fn host_hostname() -> String {
@@ -97,7 +98,10 @@ impl minijinja::value::Object for FileTemplateObject {
             key => Some(
                 minijinja::Error::new(
                     minijinja::ErrorKind::UndefinedError,
-                    format!("a file has no `{key}`, only {}", FILE_ATTRIBUTES.join(", ")),
+                    format!(
+                        "unknown attribute “{key}”. Available: {}",
+                        FILE_ATTRIBUTES.join(", ")
+                    ),
                 )
                 .into(),
             ),
@@ -135,6 +139,23 @@ struct CollectedInputs {
     prompts: Vec<crate::main_window::UserCommandPrompt>,
     confirms: Vec<String>,
 }
+
+/// What `prompt()` and `confirm()` return.
+#[derive(Clone, Copy)]
+enum Answers<'a> {
+    /// Nothing yet: what they ask is collected.
+    Ask,
+    Given {
+        prompts: &'a [String],
+        confirms: &'a [bool],
+    },
+    /// What the dialog would start out with, to show what the command looks
+    /// like. `marked` puts each inserted value between `MARKS`.
+    Sample { marked: bool },
+}
+
+/// Neither can be in a command: `sh` and `cmd` both stop at the first.
+const MARKS: [char; 2] = ['\0', '\u{1}'];
 
 // --- Template engine setup ---
 
@@ -187,17 +208,20 @@ fn shell_render(flavor: ShellFlavor, value: &minijinja::Value) -> Result<String,
 fn setup_template_env(
     env: &mut minijinja::Environment<'_>,
     flavor: ShellFlavor,
-    prompt_responses: Option<Vec<String>>,
-    confirm_responses: Option<Vec<bool>>,
-    collected: Option<std::sync::Arc<parking_lot::Mutex<CollectedInputs>>>,
+    answers: Answers<'_>,
+    collected: &std::sync::Arc<parking_lot::Mutex<CollectedInputs>>,
 ) {
     env.set_undefined_behavior(minijinja::UndefinedBehavior::SemiStrict);
 
     // Everything interpolated is quoted for the shell the command runs in
     // (the agent's, in a remote session); `| raw` opts out.
     env.set_auto_escape_callback(|_| minijinja::AutoEscape::Custom("shell"));
+    let marked = matches!(answers, Answers::Sample { marked: true });
     env.set_formatter(move |out, _state, value| {
-        let text = shell_render(flavor, value)?;
+        let mut text = shell_render(flavor, value)?;
+        if marked {
+            text = format!("{}{text}{}", MARKS[0], MARKS[1]);
+        }
         out.write_str(&text)
             .map_err(|e| minijinja::Error::new(minijinja::ErrorKind::WriteFailure, e.to_string()))
     });
@@ -295,46 +319,45 @@ fn setup_template_env(
         path.to_string_lossy().to_string()
     });
 
-    // Functions: prompt and confirm
-    if let Some(responses) = prompt_responses {
+    let sample = matches!(answers, Answers::Sample { .. });
+    if let Answers::Given { prompts, confirms } = answers {
+        let prompts = prompts.to_vec();
         let counter = std::sync::atomic::AtomicUsize::new(0);
         env.add_function(
             "prompt",
             move |_label: String, _default: Option<String>| -> String {
                 let i = counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                responses.get(i).cloned().unwrap_or_default()
+                prompts.get(i).cloned().unwrap_or_default()
             },
         );
-    } else if let Some(ref collected) = collected {
-        let collected = collected.clone();
-        env.add_function(
-            "prompt",
-            move |label: String, default: Option<String>| -> String {
-                collected
-                    .lock()
-                    .prompts
-                    .push(crate::main_window::UserCommandPrompt {
-                        label,
-                        default: default.unwrap_or_default(),
-                    });
-                String::new()
-            },
-        );
-    }
-
-    if let Some(responses) = confirm_responses {
+        let confirms = confirms.to_vec();
         let counter = std::sync::atomic::AtomicUsize::new(0);
         env.add_function("confirm", move |_message: String| -> bool {
             let i = counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            responses.get(i).copied().unwrap_or(true)
+            confirms.get(i).copied().unwrap_or(true)
         });
-    } else if let Some(ref collected) = collected {
-        let collected = collected.clone();
-        env.add_function("confirm", move |message: String| -> bool {
-            collected.lock().confirms.push(message);
-            true
-        });
+        return;
     }
+    let inputs = collected.clone();
+    env.add_function(
+        "prompt",
+        move |label: String, default: Option<String>| -> minijinja::Value {
+            let default = default.unwrap_or_default();
+            let answer = match (sample, default.as_str()) {
+                (false, _) => "".into(),
+                (true, "") => minijinja::Value::from_safe_string("…".into()),
+                (true, default) => default.into(),
+            };
+            let prompt = crate::main_window::UserCommandPrompt { label, default };
+            inputs.lock().prompts.push(prompt);
+            answer
+        },
+    );
+    let inputs = collected.clone();
+    env.add_function("confirm", move |message: String| -> bool {
+        inputs.lock().confirms.push(message);
+        true
+    });
 }
 
 // --- Template context and rendering ---
@@ -417,62 +440,74 @@ impl minijinja::value::Object for Variables {
         Some(
             minijinja::Error::new(
                 minijinja::ErrorKind::UndefinedError,
-                format!("there is no `{name}`, only file, files, dir, other_dir, hostname and env"),
+                format!("unknown variable “{name}”. Available: file, files, dir, other_dir, hostname, env"),
             )
             .into(),
         )
     }
 }
 
-/// Without what a command of one line has no use for: the kind of error, the
-/// template's name.
-fn template_error(e: minijinja::Error) -> Error {
-    let message = match e.detail() {
-        Some(detail) => detail.to_string(),
-        None => e.kind().to_string(),
-    };
-    Error::Custom(match e.line() {
-        Some(line) if line > 1 => format!("line {line}: {message}"),
-        _ => message,
-    })
+/// Why a template can't be rendered.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+pub struct TemplateProblem {
+    pub message: String,
+    /// It can't be rendered anywhere, not just on what is selected now.
+    pub mistake: bool,
 }
 
-/// Render a user command template with the given prompt/confirm responses.
-#[allow(clippy::too_many_arguments)]
-fn render_template(
+impl From<TemplateProblem> for Error {
+    fn from(problem: TemplateProblem) -> Self {
+        Error::Custom(problem.message)
+    }
+}
+
+impl From<minijinja::Error> for TemplateProblem {
+    /// Without what a command of one line has no use for: the kind of error,
+    /// the template's name.
+    fn from(e: minijinja::Error) -> Self {
+        let message = match e.detail() {
+            Some(detail) => detail.to_string(),
+            None => e.kind().to_string(),
+        };
+        Self {
+            message: match e.line() {
+                Some(line) if line > 1 => format!("line {line}: {message}"),
+                _ => message,
+            },
+            // One without a detail is the engine's, for a value that some
+            // files may well have.
+            mistake: e.kind() != minijinja::ErrorKind::UndefinedError || e.detail().is_some(),
+        }
+    }
+}
+
+/// What a command is rendered for.
+struct Target {
     flavor: ShellFlavor,
+    pane_path: VfsPath,
+    other_dir: String,
+    files: Vec<newt_engine::vfs::File>,
+}
+
+fn render_template(
+    target: &Target,
     template_str: &str,
-    pane_path: &VfsPath,
-    other_dir: &str,
-    effective_files: &[&newt_engine::vfs::File],
     format: &dyn Fn(&VfsPath) -> String,
-    prompt_responses: Option<&[String]>,
-    confirm_responses: Option<&[bool]>,
-) -> Result<(String, CollectedInputs), Error> {
+    answers: Answers<'_>,
+) -> Result<(String, CollectedInputs), TemplateProblem> {
+    let files: Vec<&newt_engine::vfs::File> = target.files.iter().collect();
     let (file_value, file_objects, dir, hostname, env_obj) =
-        build_template_context(pane_path, effective_files, format);
+        build_template_context(&target.pane_path, &files, format);
 
     let collected = std::sync::Arc::new(parking_lot::Mutex::new(CollectedInputs::default()));
-    let is_scanning = prompt_responses.is_none();
 
     let mut env = minijinja::Environment::new();
-    setup_template_env(
-        &mut env,
-        flavor,
-        prompt_responses.map(|s| s.to_vec()),
-        confirm_responses.map(|s| s.to_vec()),
-        if is_scanning {
-            Some(collected.clone())
-        } else {
-            None
-        },
-    );
-    env.add_template("cmd", template_str)
-        .map_err(template_error)?;
+    setup_template_env(&mut env, target.flavor, answers, &collected);
+    env.add_template("cmd", template_str)?;
 
     let variables = minijinja::context! {
         dir => dir,
-        other_dir => other_dir.to_string(),
+        other_dir => target.other_dir,
         file => file_value,
         files => file_objects,
         hostname => hostname,
@@ -483,21 +518,19 @@ fn render_template(
         globals: env.globals().map(|(name, _)| name.to_string()).collect(),
     });
 
-    let tmpl = env.get_template("cmd").map_err(template_error)?;
+    let tmpl = env.get_template("cmd")?;
     let rendered = tmpl.render(&template_ctx).map_err(|e| {
-        if e.kind() == minijinja::ErrorKind::UndefinedError
-            && e.detail().is_none()
-            && effective_files.is_empty()
-        {
-            return Error::Custom("there is no file here for the command to use".to_string());
+        let problem = TemplateProblem::from(e);
+        if !problem.mistake && files.is_empty() {
+            return TemplateProblem {
+                message: "no file selected".to_string(),
+                ..problem
+            };
         }
-        template_error(e)
+        problem
     })?;
 
-    let inputs = std::sync::Arc::try_unwrap(collected)
-        .unwrap_or_else(|arc| parking_lot::Mutex::new(arc.lock().clone()))
-        .into_inner();
-
+    let inputs = collected.lock().clone();
     Ok((rendered, inputs))
 }
 
@@ -516,8 +549,6 @@ fn selection_keys(pane_path: &VfsPath, selection: &[VfsPath]) -> std::collection
 
 // --- Execution ---
 
-/// Collect pane context needed for user command template rendering.
-/// Returns owned data so nothing borrows across await points.
 /// The shell user commands run in: the session's own, on the agent in a
 /// remote session.
 fn shell_flavor(ctx: &MainWindowContext) -> Result<ShellFlavor, Error> {
@@ -529,10 +560,7 @@ fn shell_flavor(ctx: &MainWindowContext) -> Result<ShellFlavor, Error> {
     Ok(ShellFlavor::of(style))
 }
 
-fn collect_pane_context(
-    ctx: &MainWindowContext,
-    pane_handle: PaneHandle,
-) -> Result<(VfsPath, String, Vec<newt_engine::vfs::File>), Error> {
+fn target(ctx: &MainWindowContext, pane_handle: PaneHandle) -> Result<Target, Error> {
     let pane = ctx.panes().require(pane_handle)?;
     let pane_path = pane.path();
     let other_pane = ctx.with_update(|gs| gs.other_pane(pane_handle))?;
@@ -541,44 +569,30 @@ fn collect_pane_context(
     let selection = pane.get_effective_selection();
     let selection_keys = selection_keys(&pane_path, &selection);
 
-    let file_list = pane.file_list();
-    let effective_files: Vec<newt_engine::vfs::File> = file_list
+    let files = pane
+        .file_list()
         .files()
         .iter()
         .filter(|f| selection_keys.contains(f.key()))
         .cloned()
         .collect();
 
-    Ok((pane_path, other_dir, effective_files))
-}
-
-/// How a user command runs. `silent` applies to operation mode only,
-/// `keep_terminal_open` to terminal mode only.
-struct RunMode {
-    terminal: bool,
-    silent: bool,
-    keep_terminal_open: bool,
-}
-
-impl RunMode {
-    fn of(entry: &crate::preferences::schema::UserCommandEntry) -> Self {
-        Self {
-            terminal: entry.terminal,
-            silent: entry.silent,
-            keep_terminal_open: entry.keep_terminal_open,
-        }
-    }
+    Ok(Target {
+        flavor: shell_flavor(ctx)?,
+        pane_path,
+        other_dir,
+        files,
+    })
 }
 
 /// Execute a rendered command (terminal or operation mode).
 async fn execute_rendered(
     ctx: &MainWindowContext,
-    title: &str,
+    command: &UserCommandEntry,
     rendered: String,
     pane_path: newt_common::path::PathBuf,
-    mode: RunMode,
 ) -> Result<(), Error> {
-    if mode.terminal {
+    if command.terminal {
         let terminal_client = ctx.terminal_client()?;
         let options = newt_engine::terminal::TerminalOptions {
             working_dir: Some(pane_path),
@@ -597,12 +611,16 @@ async fn execute_rendered(
             opts.terminal_panel_visible = true;
             Ok(terminal)
         })?;
-        terminal.spawn_reader(ctx.clone(), mode.keep_terminal_open);
+        terminal.spawn_reader(ctx.clone(), command.keep_terminal_open);
     } else {
         let id = ctx.next_operation_id()?;
 
-        ctx.operations()
-            .insert(id, "command".to_string(), title.to_string(), mode.silent);
+        ctx.operations().insert(
+            id,
+            "command".to_string(),
+            command.name().to_string(),
+            command.silent,
+        );
         ctx.publish()?;
 
         // A command may change anything; what shows is the panes' folders.
@@ -625,11 +643,160 @@ async fn execute_rendered(
 }
 
 /// A shortcut may have run it: the error says which command it was.
-fn failed(title: &str, e: Error) -> Error {
-    Error::Custom(format!("Can't run {title}: {e}"))
+fn failed(command: &UserCommandEntry, problem: TemplateProblem) -> Error {
+    Error::Custom(format!("Can't run {}: {}", command.name(), problem.message))
+}
+
+// --- Preview ---
+
+/// A stretch of a rendered command.
+#[derive(Debug, Clone, Default, serde::Serialize, specta::Type)]
+pub struct PreviewPart {
+    pub text: String,
+    /// It stands for a `{{ … }}`.
+    pub inserted: bool,
+}
+
+/// A command as it would run.
+#[derive(Debug, Clone, Default, serde::Serialize, specta::Type)]
+pub struct CommandPreview {
+    pub parts: Vec<PreviewPart>,
+    /// The command goes on after `parts`.
+    pub truncated: bool,
+    pub problem: Option<TemplateProblem>,
+    pub prompts: Vec<crate::main_window::UserCommandPrompt>,
+    pub confirms: Vec<String>,
+}
+
+/// What the commands in a preview would run on.
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+pub struct PreviewTarget {
+    pub count: usize,
+    /// The first one's.
+    pub name: Option<String>,
+    pub is_dir: bool,
+}
+
+#[derive(Debug, Clone, serde::Serialize, specta::Type)]
+pub struct CommandPreviews {
+    pub target: PreviewTarget,
+    pub commands: Vec<CommandPreview>,
+}
+
+/// As much of a command as anyone reads: a selection can hold any number of
+/// files.
+const PREVIEW_CHARS: usize = 2000;
+
+/// `marked`, a command with its inserted values between `MARKS`, in parts.
+fn preview_parts(marked: &str) -> Vec<PreviewPart> {
+    let mut parts = vec![PreviewPart::default()];
+    // A value may hold others: a `{% set %}` block's.
+    let mut depth = 0;
+    for c in marked.chars() {
+        let turns = match c {
+            c if c == MARKS[0] => {
+                depth += 1;
+                depth == 1
+            }
+            c if c == MARKS[1] => {
+                depth -= 1;
+                depth == 0
+            }
+            c => {
+                parts.last_mut().unwrap().text.push(c);
+                false
+            }
+        };
+        if turns {
+            parts.push(PreviewPart {
+                text: String::new(),
+                inserted: depth == 1,
+            });
+        }
+    }
+    parts.retain(|part| !part.text.is_empty());
+    parts
+}
+
+fn preview(target: &Target, run: &str, format: &dyn Fn(&VfsPath) -> String) -> CommandPreview {
+    let render = |marked| render_template(target, run, format, Answers::Sample { marked });
+    let (command, inputs) = match render(false) {
+        Ok(rendered) => rendered,
+        Err(problem) => {
+            return CommandPreview {
+                problem: Some(problem),
+                ..Default::default()
+            };
+        }
+    };
+    // The marks are part of the text a filter sees, so they can change what
+    // it makes of a `{% set %}` block; such a command is shown without them.
+    let mut parts = render(true)
+        .map(|(marked, _)| preview_parts(&marked))
+        .unwrap_or_default();
+    if parts
+        .iter()
+        .map(|part| part.text.as_str())
+        .collect::<String>()
+        != command
+    {
+        parts = vec![PreviewPart {
+            text: command,
+            inserted: false,
+        }];
+    }
+
+    let mut left = PREVIEW_CHARS;
+    let mut truncated = false;
+    parts.retain_mut(|part| {
+        if left == 0 {
+            truncated = true;
+            return false;
+        }
+        match part.text.char_indices().nth(left) {
+            Some((end, _)) => {
+                part.text.truncate(end);
+                truncated = true;
+                left = 0;
+            }
+            None => left -= part.text.chars().count(),
+        }
+        true
+    });
+    CommandPreview {
+        parts,
+        truncated,
+        problem: None,
+        prompts: inputs.prompts,
+        confirms: inputs.confirms,
+    }
 }
 
 // --- Tauri commands ---
+
+/// What each of the command lines in `runs` would run as, on what is
+/// selected in the pane now.
+#[tauri::command]
+#[specta::specta]
+pub async fn preview_user_commands(
+    ctx: MainWindowContext,
+    pane_handle: PaneHandle,
+    runs: Vec<String>,
+) -> Result<CommandPreviews, Error> {
+    let target = target(&ctx, pane_handle)?;
+    let first = target.files.first();
+    Ok(CommandPreviews {
+        target: PreviewTarget {
+            count: target.files.len(),
+            name: first.map(|f| f.name.clone()),
+            is_dir: first.is_some_and(|f| f.is_dir),
+        },
+        commands: runs
+            .iter()
+            .map(|run| preview(&target, run, &|p| ctx.format_vfs_path(p)))
+            .collect(),
+    })
+}
 
 #[tauri::command]
 #[specta::specta]
@@ -639,37 +806,40 @@ pub async fn run_user_command(
     pane_handle: PaneHandle,
     index: usize,
 ) -> Result<(), Error> {
-    let prefs = global_ctx.preferences().resolved();
-    let uc = prefs
+    let command = global_ctx
+        .preferences()
+        .resolved()
         .user_commands
         .get(index)
         .ok_or_else(|| Error::Custom(format!("user command index {} out of range", index)))?
         .clone();
+    run_command_entry(ctx, pane_handle, command).await
+}
 
-    let (pane_path, other_dir, effective_files) = collect_pane_context(&ctx, pane_handle)?;
-    let file_refs: Vec<&newt_engine::vfs::File> = effective_files.iter().collect();
-
-    // Scanning pass: detect prompt() and confirm() calls
+/// Run `command`, which needn't be in the settings, after asking for what it
+/// asks for.
+#[tauri::command]
+#[specta::specta]
+pub async fn run_command_entry(
+    ctx: MainWindowContext,
+    pane_handle: PaneHandle,
+    command: UserCommandEntry,
+) -> Result<(), Error> {
+    let target = target(&ctx, pane_handle)?;
     let (rendered, inputs) = render_template(
-        shell_flavor(&ctx)?,
-        &uc.run,
-        &pane_path,
-        &other_dir,
-        &file_refs,
+        &target,
+        &command.run,
         &|p| ctx.format_vfs_path(p),
-        None,
-        None,
+        Answers::Ask,
     )
-    .map_err(|e| failed(&uc.title, e))?;
+    .map_err(|problem| failed(&command, problem))?;
 
     if !inputs.prompts.is_empty() || !inputs.confirms.is_empty() {
-        // Need user input — open the input dialog
         ctx.with_update(|gs| {
             let mut modal = gs.modal.0.write();
             *modal = Some(crate::main_window::ModalData {
                 kind: crate::main_window::ModalDataKind::UserCommandInput {
-                    command_index: index,
-                    command_title: uc.title.clone(),
+                    command,
                     prompts: inputs.prompts,
                     confirms: inputs.confirms,
                 },
@@ -682,25 +852,44 @@ pub async fn run_user_command(
         return Ok(());
     }
 
-    // No prompts/confirms — close modal and execute directly
     ctx.with_update(|gs| {
         gs.close_modal();
         Ok(())
     })?;
-    execute_rendered(&ctx, &uc.title, rendered, pane_path.path, RunMode::of(&uc)).await
+    execute_rendered(&ctx, &command, rendered, target.pane_path.path).await
 }
 
+/// Open the command editor on `command`: the user command at `index`, or
+/// the beginnings of a new one.
+#[tauri::command]
+#[specta::specta]
+pub fn open_command_editor(
+    ctx: MainWindowContext,
+    pane_handle: PaneHandle,
+    index: Option<usize>,
+    command: UserCommandEntry,
+) -> Result<(), Error> {
+    ctx.with_update(|gs| {
+        *gs.modal.0.write() = Some(crate::main_window::ModalData {
+            kind: crate::main_window::ModalDataKind::CommandEditor { index, command },
+            context: crate::main_window::ModalContext {
+                pane_handle: Some(pane_handle),
+            },
+        });
+        Ok(())
+    })
+}
+
+/// Run `command` with the answers to what it asked for.
 #[tauri::command]
 #[specta::specta]
 pub async fn execute_user_command(
     ctx: MainWindowContext,
-    global_ctx: tauri::State<'_, GlobalContext>,
     pane_handle: PaneHandle,
-    index: usize,
+    command: UserCommandEntry,
     prompt_responses: Vec<String>,
     confirm_responses: Vec<bool>,
 ) -> Result<(), Error> {
-    // Check if any confirm was declined
     if confirm_responses.iter().any(|&c| !c) {
         ctx.with_update(|gs| {
             gs.close_modal();
@@ -709,45 +898,36 @@ pub async fn execute_user_command(
         return Ok(());
     }
 
-    let prefs = global_ctx.preferences().resolved();
-    let uc = prefs
-        .user_commands
-        .get(index)
-        .ok_or_else(|| Error::Custom(format!("user command index {} out of range", index)))?
-        .clone();
-
-    let (pane_path, other_dir, effective_files) = collect_pane_context(&ctx, pane_handle)?;
-    let file_refs: Vec<&newt_engine::vfs::File> = effective_files.iter().collect();
-
+    let target = target(&ctx, pane_handle)?;
     let (rendered, _) = render_template(
-        shell_flavor(&ctx)?,
-        &uc.run,
-        &pane_path,
-        &other_dir,
-        &file_refs,
+        &target,
+        &command.run,
         &|p| ctx.format_vfs_path(p),
-        Some(&prompt_responses),
-        Some(&confirm_responses),
+        Answers::Given {
+            prompts: &prompt_responses,
+            confirms: &confirm_responses,
+        },
     )
-    .map_err(|e| failed(&uc.title, e))?;
+    .map_err(|problem| failed(&command, problem))?;
 
     ctx.with_update(|gs| {
         gs.close_modal();
         Ok(())
     })?;
 
-    execute_rendered(&ctx, &uc.title, rendered, pane_path.path, RunMode::of(&uc)).await
+    execute_rendered(&ctx, &command, rendered, target.pane_path.path).await
 }
 
 #[tauri::command]
 #[specta::specta]
 pub fn add_user_command_entry(
     global_ctx: tauri::State<'_, GlobalContext>,
-    entry: crate::preferences::schema::UserCommandEntry,
+    entry: UserCommandEntry,
+    at: Option<usize>,
 ) -> Result<(), Error> {
     global_ctx
         .preferences()
-        .add_user_command(&entry)
+        .add_user_command(&entry, at)
         .map_err(Error::Custom)
 }
 
@@ -768,11 +948,24 @@ pub fn remove_user_command_entry(
 pub fn update_user_command_entry(
     global_ctx: tauri::State<'_, GlobalContext>,
     index: usize,
-    entry: crate::preferences::schema::UserCommandEntry,
+    entry: UserCommandEntry,
 ) -> Result<(), Error> {
     global_ctx
         .preferences()
         .update_user_command(index, &entry)
+        .map_err(Error::Custom)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub fn move_user_command_entry(
+    global_ctx: tauri::State<'_, GlobalContext>,
+    from: usize,
+    to: usize,
+) -> Result<(), Error> {
+    global_ctx
+        .preferences()
+        .move_user_command(from, to)
         .map_err(Error::Custom)
 }
 
@@ -855,20 +1048,107 @@ mod tests {
     }
 
     fn render(flavor: ShellFlavor, template: &str, names: &[&str]) -> Result<String, Error> {
-        let pane = VfsPath::from_wire_str(newt_common::path::VfsId::ROOT, "/home/user");
-        let files: Vec<File> = names.iter().map(|n| file_with(n, None, None)).collect();
-        let refs: Vec<&File> = files.iter().collect();
-        render_template(
+        let answers = Answers::Given {
+            prompts: &[],
+            confirms: &[],
+        };
+        let (rendered, _) = render_template(&on(flavor, names), template, &wire, answers)?;
+        Ok(rendered)
+    }
+
+    fn on(flavor: ShellFlavor, names: &[&str]) -> Target {
+        Target {
             flavor,
-            template,
-            &pane,
-            "/other",
-            &refs,
-            &wire,
-            Some(&[]),
-            Some(&[]),
-        )
-        .map(|(rendered, _)| rendered)
+            pane_path: VfsPath::from_wire_str(newt_common::path::VfsId::ROOT, "/home/user"),
+            other_dir: "/other".into(),
+            files: names.iter().map(|n| file_with(n, None, None)).collect(),
+        }
+    }
+
+    fn previewed(template: &str, names: &[&str]) -> CommandPreview {
+        preview(&on(ShellFlavor::Posix, names), template, &wire)
+    }
+
+    #[test]
+    fn a_preview_tells_inserted_values_apart() {
+        let parts = |template: &str| {
+            let preview = previewed(template, &["a b", "c"]);
+            assert!(preview.problem.is_none(), "{template}: {preview:?}");
+            let marked = preview.parts.into_iter().map(|part| match part.inserted {
+                true => format!("[{}]", part.text),
+                false => part.text,
+            });
+            marked.collect::<String>()
+        };
+        assert_eq!(parts("ls -l"), "ls -l");
+        assert_eq!(
+            parts("tar czf {{ file.stem }}.tgz {{ files | map(attribute='name') }}"),
+            "tar czf ['a b'].tgz ['a b' c]"
+        );
+        assert_eq!(parts("{{ file.name }}{{ dir }}"), "['a b'][/home/user]");
+        assert_eq!(
+            parts("{% set x %}-n {{ dir }} -m{% endset %}ls {{ x }}"),
+            "ls [-n /home/user -m]"
+        );
+        // The marks would be in the way of this one.
+        assert_eq!(
+            parts("{% set x %}{{ dir }}{% endset %}{{ x | length }}"),
+            "10"
+        );
+        assert_eq!(
+            parts("{{ prompt('A', 'x y') }} {{ prompt('B') }}"),
+            "['x y'] […]"
+        );
+    }
+
+    #[test]
+    fn a_preview_collects_what_a_command_asks() {
+        let preview = previewed(
+            "{% do confirm('Sure?') %}mv {{ file.name }} {{ prompt('To', file.stem) }}",
+            &["a.txt"],
+        );
+        assert_eq!(preview.confirms, ["Sure?"]);
+        assert_eq!(preview.prompts.len(), 1);
+        assert_eq!(preview.prompts[0].label, "To");
+        assert_eq!(preview.prompts[0].default, "a");
+    }
+
+    #[test]
+    fn a_long_preview_is_cut_short() {
+        let name = "ž".repeat(900);
+        let preview = previewed(
+            "ls {{ files | map(attribute='name') }} -l",
+            &[name.as_str(); 3],
+        );
+        assert!(preview.truncated);
+        let chars: usize = preview.parts.iter().map(|p| p.text.chars().count()).sum();
+        assert_eq!(chars, PREVIEW_CHARS);
+        assert!(!previewed("ls", &[]).truncated);
+    }
+
+    #[test]
+    fn a_problem_says_whether_the_command_is_at_fault() {
+        let mistake = |template: &str, names: &[&str]| {
+            let preview = previewed(template, names);
+            preview
+                .problem
+                .unwrap_or_else(|| panic!("{template}"))
+                .mistake
+        };
+        for template in [
+            "{{ file.pth }}",
+            "{{ dri }}",
+            "{{ file.name",
+            "{{ file.name | bsaename }}",
+            "{{ pormpt('x') }}",
+        ] {
+            assert!(mistake(template, &["a"]), "{template}");
+        }
+        assert!(!mistake("{{ file.name }}", &[]));
+        assert!(!mistake(
+            "diff {{ files[0].name }} {{ files[1].name }}",
+            &["a"]
+        ));
     }
 
     #[test]
@@ -935,7 +1215,8 @@ mod tests {
         ] {
             let error = error(template);
             assert!(
-                error.contains("a file has no `pth`, only name, path,") && !error.contains('<'),
+                error.contains("unknown attribute “pth”. Available: name, path,")
+                    && !error.contains('<'),
                 "{template}: {error}"
             );
         }
@@ -945,7 +1226,10 @@ mod tests {
             "{{ dri | raw }}",
         ] {
             let error = error(template);
-            assert!(error.contains("there is no `dri`"), "{template}: {error}");
+            assert!(
+                error.contains("unknown variable “dri”"),
+                "{template}: {error}"
+            );
         }
         assert!(error("{{ files[7] }}").contains("undefined"));
     }
@@ -958,7 +1242,7 @@ mod tests {
             "ls "
         );
         let error = posix("cat {{ file.name }}").unwrap_err().to_string();
-        assert!(error.contains("there is no file here"), "{error}");
+        assert!(error.contains("no file selected"), "{error}");
     }
 
     #[test]

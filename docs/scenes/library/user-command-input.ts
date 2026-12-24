@@ -11,8 +11,10 @@ const scene: Scene = {
       type: "user_command_input",
       context: { pane_handle: 0 },
       data: {
-        command_index: 0,
-        command_title: "Create checksum",
+        command: {
+          title: "Create checksum",
+          run: "sha256sum {{ file.name }}",
+        },
         prompts: [{ label: "Output file", default: "Cargo.lock.sha256" }],
         confirms: ["Create a SHA-256 file?"],
       },

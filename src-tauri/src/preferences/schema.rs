@@ -874,6 +874,16 @@ pub struct UserCommandEntry {
     pub applies_to: Option<String>,
 }
 
+impl UserCommandEntry {
+    /// What to call it: its title, or the command itself without one.
+    pub fn name(&self) -> &str {
+        match self.title.trim() {
+            "" => self.run.trim().lines().next().unwrap_or_default(),
+            title => title,
+        }
+    }
+}
+
 /// A single `[[bookmark]]` entry in the TOML file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 pub struct BookmarkEntry {

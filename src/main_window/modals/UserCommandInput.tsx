@@ -13,13 +13,13 @@ import {
   FieldGroup,
   CheckboxField,
 } from "./primitives";
+import { commandName } from "./userCommands/template";
 
 type UserCommandInputProps = CommonDialogProps &
   ModalDataOf<"user_command_input">;
 
 export default function UserCommandInput({
-  command_index,
-  command_title,
+  command,
   prompts,
   confirms,
   cancel,
@@ -54,7 +54,7 @@ export default function UserCommandInput({
     safe(
       commands.executeUserCommand(
         context?.pane_handle ?? 0,
-        command_index,
+        command,
         promptValues,
         overrideConfirms ?? confirmValues,
       ),
@@ -70,7 +70,7 @@ export default function UserCommandInput({
   if (isSingleConfirm) {
     return (
       <DialogShell>
-        <DialogHeader title={command_title} />
+        <DialogHeader title={commandName(command)} />
         <DialogBody>
           <Dialog.Description asChild>
             <span className="selectable">{confirms[0]}</span>
@@ -92,7 +92,7 @@ export default function UserCommandInput({
 
   return (
     <DialogShell onSubmit={onSubmit}>
-      <DialogHeader title={command_title} />
+      <DialogHeader title={commandName(command)} />
       <DialogBody>
         {confirms.length > 0 && (
           <FieldGroup>

@@ -325,10 +325,27 @@ export const commands = {
 	 */
 	undoAddBookmark: (options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("undo_add_bookmark", undefined, options)),
 	runUserCommand: (paneHandle: PaneHandle, index: number, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("run_user_command", { paneHandle, index }, options)),
-	executeUserCommand: (paneHandle: PaneHandle, index: number, promptResponses: string[], confirmResponses: boolean[], options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("execute_user_command", { paneHandle, index, promptResponses, confirmResponses }, options)),
-	addUserCommandEntry: (entry: UserCommandEntry, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("add_user_command_entry", { entry }, options)),
+	/**
+	 *  Run `command`, which needn't be in the settings, after asking for what it
+	 *  asks for.
+	 */
+	runCommandEntry: (paneHandle: PaneHandle, command: UserCommandEntry, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("run_command_entry", { paneHandle, command }, options)),
+	/**  Run `command` with the answers to what it asked for. */
+	executeUserCommand: (paneHandle: PaneHandle, command: UserCommandEntry, promptResponses: string[], confirmResponses: boolean[], options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("execute_user_command", { paneHandle, command, promptResponses, confirmResponses }, options)),
+	/**
+	 *  What each of the command lines in `runs` would run as, on what is
+	 *  selected in the pane now.
+	 */
+	previewUserCommands: (paneHandle: PaneHandle, runs: string[], options?: InvokeOptions) => typedError<CommandPreviews, string>(__TAURI_INVOKE("preview_user_commands", { paneHandle, runs }, options)),
+	/**
+	 *  Open the command editor on `command`: the user command at `index`, or
+	 *  the beginnings of a new one.
+	 */
+	openCommandEditor: (paneHandle: PaneHandle, index: number | null, command: UserCommandEntry, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("open_command_editor", { paneHandle, index, command }, options)),
+	addUserCommandEntry: (entry: UserCommandEntry, at: number | null, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("add_user_command_entry", { entry, at }, options)),
 	removeUserCommandEntry: (index: number, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("remove_user_command_entry", { index }, options)),
 	updateUserCommandEntry: (index: number, entry: UserCommandEntry, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("update_user_command_entry", { index, entry }, options)),
+	moveUserCommandEntry: (from: number, to: number, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("move_user_command_entry", { from, to }, options)),
 	cmdRename: (paneHandle: PaneHandle, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("cmd_rename", { paneHandle }, options)),
 	cmdBatchRename: (paneHandle: PaneHandle, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("cmd_batch_rename", { paneHandle }, options)),
 	/**  The Batch Rename dialog's rule changed. */
@@ -989,6 +1006,21 @@ export type CommandInfo = {
 	 *  window's key handling filter by it.
 	 */
 	scope: CommandScope,
+};
+
+/**  A command as it would run. */
+export type CommandPreview = {
+	parts: PreviewPart[],
+	/**  The command goes on after `parts`. */
+	truncated: boolean,
+	problem: TemplateProblem | null,
+	prompts: UserCommandPrompt[],
+	confirms: string[],
+};
+
+export type CommandPreviews = {
+	target: PreviewTarget,
+	commands: CommandPreview[],
 };
 
 /**
@@ -2304,9 +2336,14 @@ export type ModalDataKind = { type: "create_directory"; data: {
 	message: string,
 	paths: VfsPath[],
 	mode: DeleteConfirmMode,
+} } | 
+/**  The user command editor. */
+{ type: "command_editor"; data: {
+	/**  The user command it changes; `None` for a new one. */
+	index: number | null,
+	command: UserCommandEntry,
 } } | { type: "user_command_input"; data: {
-	command_index: number,
-	command_title: string,
+	command: UserCommandEntry,
 	prompts: UserCommandPrompt[],
 	confirms: string[],
 } } | { type: "debug" } | { type: "connection_log" } | { type: "about"; data: {
@@ -2588,6 +2625,21 @@ export type Peer = {
 };
 
 export type PlatformStyle = "macos" | "windows" | "gnome" | "kde";
+
+/**  A stretch of a rendered command. */
+export type PreviewPart = {
+	text: string,
+	/**  It stands for a `{{ … }}`. */
+	inserted: boolean,
+};
+
+/**  What the commands in a preview would run on. */
+export type PreviewTarget = {
+	count: number,
+	/**  The first one's. */
+	name: string | null,
+	is_dir: boolean,
+};
 
 /**
  *  Everything the Properties dialog changes about a file. The filesystem
@@ -3133,6 +3185,13 @@ export type TableOptions = {
 };
 
 export type TagColor = "gray" | "green" | "purple" | "blue" | "yellow" | "red" | "orange";
+
+/**  Why a template can't be rendered. */
+export type TemplateProblem = {
+	message: string,
+	/**  It can't be rendered anywhere, not just on what is selected now. */
+	mistake: boolean,
+};
 
 /**
  *  A terminal, unique only within its session: each session's terminal

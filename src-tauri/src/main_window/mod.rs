@@ -889,9 +889,14 @@ pub enum ModalDataKind {
         paths: Vec<VfsPath>,
         mode: DeleteConfirmMode,
     },
+    /// The user command editor.
+    CommandEditor {
+        /// The user command it changes; `None` for a new one.
+        index: Option<usize>,
+        command: crate::preferences::schema::UserCommandEntry,
+    },
     UserCommandInput {
-        command_index: usize,
-        command_title: String,
+        command: crate::preferences::schema::UserCommandEntry,
         prompts: Vec<UserCommandPrompt>,
         confirms: Vec<String>,
     },

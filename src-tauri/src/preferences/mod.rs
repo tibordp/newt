@@ -379,50 +379,54 @@ impl PreferencesManager {
         Ok(())
     }
 
-    /// Add a user command entry to settings.toml.
-    pub fn add_user_command(&self, entry: &UserCommandEntry) -> Result<(), String> {
+    /// Add a `[[command]]` to settings.toml: before the user command at
+    /// `at`, or last.
+    pub fn add_user_command(
+        &self,
+        entry: &UserCommandEntry,
+        at: Option<usize>,
+    ) -> Result<(), String> {
+        let slot = self
+            .resolved
+            .read()
+            .user_command_slots
+            .get(at.unwrap_or(usize::MAX))
+            .copied();
+        self.edit_settings(|content| apply_add_user_command(content, entry, slot))
+    }
+
+    /// Remove the user command at `index` from settings.toml.
+    pub fn remove_user_command(&self, index: usize) -> Result<(), String> {
+        let slot = self.command_slot(index)?;
+        self.edit_settings(|content| apply_remove_user_command(content, slot))
+    }
+
+    /// Write `entry` over the user command at `index`.
+    pub fn update_user_command(
+        &self,
+        index: usize,
+        entry: &UserCommandEntry,
+    ) -> Result<(), String> {
+        let slot = self.command_slot(index)?;
+        self.edit_settings(|content| apply_update_user_command(content, slot, entry))
+    }
+
+    /// Move the user command at `from` to where the one at `to` is.
+    pub fn move_user_command(&self, from: usize, to: usize) -> Result<(), String> {
+        let (from, to) = (self.command_slot(from)?, self.command_slot(to)?);
+        self.edit_settings(|content| apply_move_user_command(content, from, to))
+    }
+
+    /// Rewrite settings.toml with `edit`, and load the result.
+    fn edit_settings(
+        &self,
+        edit: impl FnOnce(&str) -> Result<String, String>,
+    ) -> Result<(), String> {
         let file_path = self.settings_file_path();
         let content = crate::config_file::read_for_edit(&file_path)?;
-        let mut doc = content
-            .parse::<toml_edit::DocumentMut>()
-            .map_err(|e| format!("Failed to parse settings.toml: {}", e))?;
-
-        let mut table = toml_edit::Table::new();
-        table.insert("title", toml_edit::value(&entry.title));
-        table.insert("run", toml_edit::value(&entry.run));
-        if let Some(ref key) = entry.key {
-            table.insert("key", toml_edit::value(key.as_str()));
-        }
-        if entry.terminal {
-            table.insert("terminal", toml_edit::value(true));
-        }
-        if entry.silent {
-            table.insert("silent", toml_edit::value(true));
-        }
-        if entry.keep_terminal_open {
-            table.insert("keep_terminal_open", toml_edit::value(true));
-        }
-        if let Some(ref applies) = entry.applies_to {
-            table.insert("applies_to", toml_edit::value(applies.as_str()));
-        }
-        table.set_implicit(true);
-
-        if !doc.contains_key("command") {
-            doc.insert(
-                "command",
-                toml_edit::Item::ArrayOfTables(toml_edit::ArrayOfTables::new()),
-            );
-        }
-
-        if let Some(arr) = doc["command"].as_array_of_tables_mut() {
-            arr.push(table);
-        } else {
-            return Err("'command' key exists but is not an array of tables".into());
-        }
-
-        crate::config_file::write_atomic(&file_path, doc.to_string())
+        crate::config_file::write_atomic(&file_path, edit(&content)?)
             .map_err(|e| format!("Failed to write settings.toml: {}", e))?;
-
+        self.reload();
         Ok(())
     }
 
@@ -441,116 +445,6 @@ impl PreferencesManager {
         )
         .map_err(|e| format!("Failed to write settings.toml: {}", e))?;
         self.reload();
-        Ok(())
-    }
-
-    /// Remove a user command entry from settings.toml by index.
-    pub fn remove_user_command(&self, index: usize) -> Result<(), String> {
-        let index = self.command_slot(index)?;
-        let file_path = self.settings_file_path();
-        let content = crate::config_file::read_for_edit(&file_path)?;
-        let mut doc = content
-            .parse::<toml_edit::DocumentMut>()
-            .map_err(|e| format!("Failed to parse settings.toml: {}", e))?;
-
-        if let Some(arr) = doc["command"].as_array_of_tables_mut() {
-            if index < arr.len() {
-                arr.remove(index);
-            }
-            if arr.is_empty() {
-                doc.remove("command");
-            }
-        }
-
-        crate::config_file::write_atomic(&file_path, doc.to_string())
-            .map_err(|e| format!("Failed to write settings.toml: {}", e))?;
-
-        Ok(())
-    }
-
-    /// Update a user command entry in settings.toml by index.
-    pub fn update_user_command(
-        &self,
-        index: usize,
-        entry: &UserCommandEntry,
-    ) -> Result<(), String> {
-        let index = self.command_slot(index)?;
-        let file_path = self.settings_file_path();
-        let content = crate::config_file::read_for_edit(&file_path)?;
-        let mut doc = content
-            .parse::<toml_edit::DocumentMut>()
-            .map_err(|e| format!("Failed to parse settings.toml: {}", e))?;
-
-        let arr = doc["command"]
-            .as_array_of_tables_mut()
-            .ok_or_else(|| "No [[command]] array in settings.toml".to_string())?;
-
-        if index >= arr.len() {
-            return Err(format!("Command index {} out of range", index));
-        }
-
-        let old_title = arr
-            .get(index)
-            .and_then(|t| t.get("title"))
-            .and_then(|t| t.as_str())
-            .map(str::to_string);
-
-        // Remove old entry and build replacement
-        arr.remove(index);
-
-        let mut table = toml_edit::Table::new();
-        table.insert("title", toml_edit::value(&entry.title));
-        table.insert("run", toml_edit::value(&entry.run));
-        if let Some(ref key) = entry.key
-            && !key.is_empty()
-        {
-            table.insert("key", toml_edit::value(key.as_str()));
-        }
-        if entry.terminal {
-            table.insert("terminal", toml_edit::value(true));
-        }
-        if entry.silent {
-            table.insert("silent", toml_edit::value(true));
-        }
-        if entry.keep_terminal_open {
-            table.insert("keep_terminal_open", toml_edit::value(true));
-        }
-        if let Some(ref applies) = entry.applies_to
-            && !applies.is_empty()
-            && applies != "any"
-        {
-            table.insert("applies_to", toml_edit::value(applies.as_str()));
-        }
-        table.set_implicit(true);
-
-        // Re-insert at the same position by pushing and then rotating
-        arr.push(table);
-        // Rotate the last element into position: repeatedly swap adjacent elements
-        let len = arr.len();
-        // toml_edit ArrayOfTables doesn't have swap/insert-at, so rebuild if needed
-        if index < len - 1 {
-            // Rebuild the array with the new entry at the correct position
-            let mut tables: Vec<toml_edit::Table> = Vec::new();
-            // Drain all entries
-            while !arr.is_empty() {
-                let t = arr.get(0).unwrap().clone();
-                arr.remove(0);
-                tables.push(t);
-            }
-            // The new entry is at the end of `tables`, move it to `index`
-            let new_entry = tables.pop().unwrap();
-            tables.insert(index, new_entry);
-            for t in tables {
-                arr.push(t);
-            }
-        }
-        if let Some(old_title) = old_title.filter(|t| *t != entry.title) {
-            rename_association_command(&mut doc, &old_title, &entry.title);
-        }
-
-        crate::config_file::write_atomic(&file_path, doc.to_string())
-            .map_err(|e| format!("Failed to write settings.toml: {}", e))?;
-
         Ok(())
     }
 
@@ -815,7 +709,10 @@ impl PreferencesManager {
             bindings.push((entry.key.clone(), entry.command.clone(), entry.when.clone()));
         }
 
-        let user_commands = user_file.commands.clone();
+        let mut user_commands = user_file.commands.clone();
+        for command in &mut user_commands {
+            command.key = command.key.as_deref().map(|key| expand_mod(key, platform));
+        }
 
         // Add user command keybindings before resolution
         for (i, uc) in user_commands.iter().enumerate() {
@@ -898,7 +795,7 @@ impl PreferencesManager {
 
             commands.push(CommandInfo {
                 id: cmd_id,
-                name: uc.title.clone(),
+                name: uc.name().to_string(),
                 short_name: None,
                 category: "User".to_string(),
                 shortcuts: shortcut.iter().cloned().collect(),
@@ -1462,6 +1359,146 @@ fn apply_set_association(
     }
     if tables.is_empty() {
         doc.remove("association");
+    }
+    Ok(doc.to_string())
+}
+
+/// Rewrite the `[[command]]` tables with `edit`. A table is printed where
+/// its position says, not where it is among the others.
+fn edit_command_tables(
+    content: &str,
+    edit: impl FnOnce(&mut Vec<toml_edit::Table>) -> Result<(), String>,
+) -> Result<toml_edit::DocumentMut, String> {
+    let mut doc = content
+        .parse::<toml_edit::DocumentMut>()
+        .map_err(|e| format!("Failed to parse settings.toml: {}", e))?;
+    if doc
+        .get("command")
+        .is_some_and(|item| !item.is_array_of_tables())
+    {
+        return Err("'command' key exists but is not an array of tables".into());
+    }
+    let mut tables = table_array(&doc, "command");
+    edit(&mut tables)?;
+    set_table_array(&mut doc, "command", tables);
+    Ok(doc)
+}
+
+/// Make `table` say what `entry` does, leaving what already does — and
+/// whatever else it holds — as written.
+fn write_user_command(table: &mut toml_edit::Table, entry: &UserCommandEntry) {
+    let key = entry.key.as_deref().filter(|key| !key.is_empty());
+    let applies_to = entry
+        .applies_to
+        .as_deref()
+        .filter(|applies| !applies.is_empty() && *applies != "any");
+    let text = |table: &toml_edit::Table, name: &str| {
+        let value = table.get(name).and_then(|v| v.as_str())?;
+        Some(value.to_string())
+    };
+    for (name, value) in [
+        ("title", Some(entry.title.as_str())),
+        ("run", Some(entry.run.as_str())),
+        ("key", key),
+        ("applies_to", applies_to),
+    ] {
+        let written = text(table, name);
+        let same = if name == "key" {
+            written.map(|k| expand_mod(&k, Platform::HOST)).as_deref() == value
+        } else {
+            written.as_deref() == value
+        };
+        match value {
+            _ if same => {}
+            Some(value) => {
+                table.insert(name, toml_edit::value(value));
+            }
+            None => {
+                table.remove(name);
+            }
+        }
+    }
+    for (name, value) in [
+        ("terminal", entry.terminal),
+        ("silent", entry.silent),
+        ("keep_terminal_open", entry.keep_terminal_open),
+    ] {
+        let written = table.get(name).and_then(|v| v.as_bool()).unwrap_or(false);
+        match value {
+            _ if written == value => {}
+            true => {
+                table.insert(name, toml_edit::value(true));
+            }
+            false => {
+                table.remove(name);
+            }
+        }
+    }
+}
+
+fn apply_add_user_command(
+    content: &str,
+    entry: &UserCommandEntry,
+    slot: Option<usize>,
+) -> Result<String, String> {
+    let doc = edit_command_tables(content, |tables| {
+        let mut table = toml_edit::Table::new();
+        write_user_command(&mut table, entry);
+        // Of two at one position, the first is printed first; without one,
+        // it follows the table before it.
+        table.set_position(slot.and_then(|slot| tables.get(slot)?.position()));
+        tables.insert(slot.unwrap_or(tables.len()), table);
+        Ok(())
+    })?;
+    Ok(doc.to_string())
+}
+
+fn apply_remove_user_command(content: &str, slot: usize) -> Result<String, String> {
+    let doc = edit_command_tables(content, |tables| {
+        if slot >= tables.len() {
+            return Err(format!("Command index {slot} out of range"));
+        }
+        tables.remove(slot);
+        Ok(())
+    })?;
+    Ok(doc.to_string())
+}
+
+fn apply_move_user_command(content: &str, from: usize, to: usize) -> Result<String, String> {
+    let doc = edit_command_tables(content, |tables| {
+        if from.max(to) >= tables.len() {
+            return Err(format!("Command index {} out of range", from.max(to)));
+        }
+        let positions: Vec<_> = tables.iter().map(|t| t.position()).collect();
+        let table = tables.remove(from);
+        tables.insert(to, table);
+        for (table, position) in tables.iter_mut().zip(positions) {
+            table.set_position(position);
+        }
+        Ok(())
+    })?;
+    Ok(doc.to_string())
+}
+
+fn apply_update_user_command(
+    content: &str,
+    slot: usize,
+    entry: &UserCommandEntry,
+) -> Result<String, String> {
+    let mut old_title = None;
+    let mut doc = edit_command_tables(content, |tables| {
+        let table = tables
+            .get_mut(slot)
+            .ok_or_else(|| format!("Command index {slot} out of range"))?;
+        old_title = table
+            .get("title")
+            .and_then(|t| t.as_str())
+            .map(str::to_string);
+        write_user_command(table, entry);
+        Ok(())
+    })?;
+    if let Some(old_title) = old_title.filter(|title| *title != entry.title) {
+        rename_association_command(&mut doc, &old_title, &entry.title);
     }
     Ok(doc.to_string())
 }

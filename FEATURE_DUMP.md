@@ -1775,13 +1775,18 @@ Fuzzy-searchable list of all available commands.
 
 ### User Commands Palette (F9)
 
-Same as the Command Palette but filtered to show only user-defined commands (category = "User").
+The Command Palette with only the user-defined commands, and the place to make one without opening Settings:
+
+- **Type a command line** and the list ends with two more rows: **Run …** runs it right away on what is selected, in a terminal tab that stays open when it ends, without saving it anywhere; **Save … as command…** opens the command editor with it. When no command matches what was typed, Run is the highlighted row. The line is a template like any other, so `du -sh {{ dir }}` works, and `prompt()` asks.
+- **Ctrl+N** (⌘N on macOS) opens the editor on a new command — with what was typed, if anything — and **F4** on the highlighted one. Both are also buttons under the list.
+
+The **command editor** is the Commands tab's form (see Settings) as a dialog, with Cancel, **Save and Run** and Save. Enter in the title saves, as does Ctrl+S / ⌘S; nothing is written before that.
 
 ---
 
 ## 12. User-Defined Commands
 
-Custom commands defined in `settings.toml` via `[[command]]` entries. Managed via the Settings dialog (Commands tab) or by editing the TOML file directly.
+Custom commands defined in `settings.toml` via `[[command]]` entries. Managed via the Settings dialog (Commands tab), from the F9 palette, or by editing the TOML file directly.
 
 ### Command Definition
 
@@ -1796,7 +1801,7 @@ silent = true             # Non-terminal commands: no progress window
 applies_to = "selection"  # Optional palette filter: "file", "directory", "selection" (omit = any)
 ```
 
-`terminal` defaults to false. `key` binds in the pane context (`pane_focused`) and wins over a `[[bind]]` of the same key there. `applies_to` only decides when the palettes offer the command; its own shortcut runs it whatever is selected. An `applies_to` other than the three values is reported as a settings problem.
+A command without a title goes by its command line. `terminal` defaults to false. `key` binds in the pane context (`pane_focused`) and wins over a `[[bind]]` of the same key there. `applies_to` only decides when the palettes offer the command; its own shortcut runs it whatever is selected. An `applies_to` other than the three values is reported as a settings problem.
 
 ### Template Engine (Minijinja / Jinja2)
 
@@ -1878,7 +1883,7 @@ All standard Jinja2 built-in filters are also available (`map`, `join`, `upper`,
 - Can be backgrounded.
 - `silent = true` suppresses the operation's UI entirely: no progress dialog, nothing in the operations bar, so a command that finishes in milliseconds leaves no flicker behind. Distinct from *backgrounded*, which is a visible operation the user pushed aside and which stays in the operations bar. A failure clears the flag, so a failed silent command surfaces exactly like any other operation.
 
-The two flags are mode-specific: the Commands tab shows "Keep terminal open" or "Run silently" depending on the "Run in terminal" checkbox, and each is ignored in the other mode.
+The two flags are mode-specific: the editor shows "Keep terminal open" for a command that runs in the Terminal and "Run silently" for one that runs in the Background, and each is ignored in the other mode.
 
 ### User Command Input Dialog
 
@@ -2064,12 +2069,17 @@ Four tabs:
 - **Reset is bidirectional**: if a different command currently squats on the row's default key+context — including a user command holding it via `[[command]].key` — Reset evicts the squatter so the default reasserts. The squatter's other fields (title/run/applies_to) are preserved.
 - **Modified indicator**: a small accent dot next to commands whose resolved binding differs from the compiled-in default.
 
-**Commands tab**:
-- List of user-defined commands. Each row shows the title and shortcut in a header line (shortcut right-aligned, matching the Keybindings tab), the run script in a monospace `<pre>` block (text-selectable, with `max-height` and internal scroll for long scripts), and small uppercase tags below for `applies to …`, `terminal`, `keeps open` and `silent`.
-- Edit button per row. Delete is reachable inside the edit form (one extra click of friction protects against misclicks).
-- **Edit mode**: the row is replaced by a form (title, run textarea, Key — same KeyCaptureInput as the Keybindings tab in `regular` size, Applies to — Any focused item / Files only / Directories only / Selection, Run in terminal, then Keep terminal open or Run silently depending on it). Conflict detection runs against all bindings (built-in + user). Action bar: Delete on the far left, Cancel + Save on the far right (Save is the rightmost primary action).
-- **Add Command** button stays visible while editing an existing command.
-- Expandable template reference panel showing variables, filters, and functions, with example commands rendered as the same kind of `<pre>` blocks used in row view.
+**Commands tab**: the user commands in a list on the left, and the highlighted one open for editing on the right.
+- **The form**: Title; Shortcut (press the keys); Command; **Run in** Terminal or Background, with the one option that goes with it (Keep terminal open / Run silently); **Show in palette** Always, Any item (`selection`: something is selected, or the cursor is on anything but `..`), Files or Folders — what the item under the cursor has to be for the palettes to list the command.
+- **Preview**: under the Command field is the command as it would run right now, on what is selected in the pane behind the dialog, quoting included, with the inserted values in bold. Prompts are filled in with their defaults and listed below it, as are confirmations, and it says when the palettes would hide the command for the current selection. A command that can't be rendered shows why instead: "Template error" for a mistake in the template, "Preview not available" when only the selection is to blame, such as no file under the cursor. Only the first 2,000 characters are shown.
+- **Completion**: typing `{{` lists the values there are, each with what it is at the moment (`file.stem` — `beach`), and narrows as you go on typing. Arrows and Enter or Tab pick one, Escape closes the list. **Insert variable…** above the field opens it at the caret. The placeholders are highlighted in the field.
+- **Changes save themselves**, on leaving a field — not at every letter, since a shortcut, the palette and other windows run what is saved — and on closing the dialog, Escape included. **Revert** puts a command back to what it was when it was highlighted. A new command is written once it has something in the Command field. Comments and unknown keys in its `[[command]]` entry are left alone.
+- **A shortcut that already runs something else** isn't written until you press Replace; if it belonged to another user command, that one loses it.
+- **The list** shows each command's shortcut, and a ⚠ on one that is empty or has a mistake in its template (hover for what it is), or whose shortcut overlaps another command's. Buttons under it: New, Duplicate, Delete, Move up, Move down. From the keyboard: arrows, Home and End to pick, Alt+↑/↓ to move, Delete to delete, Enter to go to the Command field. The order is the order in `settings.toml`. Deleting doesn't ask; **Undo** puts the last deleted command back in its place.
+- **The search box** narrows the list by title and command line; Down goes from it to the list.
+- **Run Now** closes Settings and runs the command on what is selected.
+- With no commands yet, the tab offers a few to start from: Open in VS Code, Checksum, Copy to other pane, Resize images.
+- **Template reference**, folded under the form, lists the variables, filters and functions with examples.
 
 **Associations tab**: a table of name patterns — one row per pattern, the user's ("Yours") above the built-ins — with what happens to a match in three columns: **Enter**, **View (F3)** — the mode the viewer opens it in — and **Syntax highlighting (F4)**, the language the editor highlights it as (F4 always opens Newt's editor). Directory rows have only Enter.
 - **Adding**: the first row is an add row — type a pattern into its Name field (`.rtf` is read as `*.rtf`; a glob, or an exact name like `Makefile`), pick Files or Folders, and its cells show at once what that pattern would inherit; setting any of them adds it, and the field empties for the next one. Enter in the field moves to its Enter cell. Typing a pattern that is already listed edits that row.

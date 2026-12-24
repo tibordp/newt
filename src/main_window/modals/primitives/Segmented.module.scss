@@ -1,0 +1,30 @@
+@use "../../../styles/focus-ring";
+@use "../../../styles/forced-colors" as fc;
+
+.segmented {
+  display: flex;
+  width: fit-content;
+  border: 1px solid var(--color-control-border);
+  border-bottom-color: var(--color-control-border-bottom);
+  border-radius: var(--radius-button);
+  overflow: hidden;
+
+  button {
+    padding: calc((var(--control-height) - 1lh) / 2 - 1px)
+      var(--control-padding-x);
+    border: none;
+    border-radius: 0;
+    @include focus-ring.inset;
+
+    & + button {
+      border-left: 1px solid var(--color-control-border);
+    }
+
+    &[aria-checked="true"] {
+      --focus-ring: var(--focus-ring-on-fill);
+      background: var(--color-suggested-bg);
+      color: var(--color-suggested-fg);
+      @include fc.selected;
+    }
+  }
+}

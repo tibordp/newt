@@ -7,37 +7,11 @@ import { MainWindowState } from "../types";
 import { Palette, Highlight, fuzzyMatch } from "./Palette";
 import styles from "./CommandPalette.module.scss";
 import { commands } from "../../lib/bindings";
+import { renderShortcut } from "./settings/keybindingHelpers";
+import { isOffered } from "./userCommands/offered";
 
+const IS_MAC = navigator.platform.startsWith("Mac");
 const preventAutoFocus = (e: Event) => e.preventDefault();
-
-function matchesAppliesToCondition(
-  command: { applies_to?: string | null },
-  state: MainWindowState | null,
-): boolean {
-  if (!command.applies_to || command.applies_to === "any") return true;
-  if (!state || !state.panes) return true;
-
-  const pane = state.panes[state.display_options.active_pane];
-  if (!pane) return true;
-
-  const focused = pane.focused
-    ? pane.file_window.items.find((f) => (f.key ?? f.name) === pane.focused)
-    : undefined;
-
-  switch (command.applies_to) {
-    case "file":
-      return !!focused && !focused.is_dir;
-    case "directory":
-      return !!focused && focused.is_dir;
-    case "selection":
-      return (
-        pane.stats.selected_file_count + pane.stats.selected_dir_count > 0 ||
-        (!!focused && focused.name !== "..")
-      );
-    default:
-      return true;
-  }
-}
 
 export default function CommandPalette({
   preferences,
@@ -49,6 +23,10 @@ export default function CommandPalette({
   categoryFilter?: string | null;
 }) {
   const [filter, setFilter] = useState("");
+  const [selected, setSelected] = useState("");
+  // The palette of user commands also makes them.
+  const making = categoryFilter === "User";
+  const line = making ? filter.trim() : "";
 
   const paneHandle =
     state?.display_options.panes_focused && state?.display_options.active_pane;
@@ -74,11 +52,47 @@ export default function CommandPalette({
         // Category filter (e.g. F9 → "User" only)
         (!categoryFilter || command.category === categoryFilter) &&
         // When condition filtering for user commands
-        matchesAppliesToCondition(command, state),
+        isOffered(command, state),
     );
     ret.sort((a, b) => b.score - a.score);
     return ret.map(({ command }) => command);
   }, [filter, paneHandle, allCommands, categoryFilter, state]);
+
+  const activePane = state?.display_options.active_pane ?? 0;
+
+  const makeCommand = () =>
+    safe(
+      commands.openCommandEditor(activePane, null, {
+        title: "",
+        run: line,
+        terminal: true,
+      }),
+    );
+
+  const editSelected = () => {
+    const id = filteredCommands[parseInt(selected, 10)]?.id;
+    const index = parseInt(id?.replace("user_command_", "") ?? "", 10);
+    const command = preferences?.user_commands[index];
+    if (command) safe(commands.openCommandEditor(activePane, index, command));
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    if (!making) return;
+    if (e.key === "F4") {
+      editSelected();
+    } else if (
+      (e.metaKey || e.ctrlKey) &&
+      !e.shiftKey &&
+      !e.altKey &&
+      e.key.toLowerCase() === "n"
+    ) {
+      makeCommand();
+    } else {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  };
 
   const onSelect = (value: string) => {
     const index = parseInt(value, 10);
@@ -101,12 +115,22 @@ export default function CommandPalette({
       onCloseAutoFocus={preventAutoFocus}
     >
       <Dialog.Title className="sr-only">Command Palette</Dialog.Title>
-      <Palette shouldFilter={false} label="Filter commands">
+      <Palette
+        shouldFilter={false}
+        label="Filter commands"
+        selected={selected}
+        onSelectedChange={setSelected}
+        onKeyDown={onKeyDown}
+      >
         <div className={styles.header}>
           <Command.Input
             value={filter}
             onValueChange={setFilter}
-            placeholder="Start typing to filter commands"
+            placeholder={
+              making
+                ? "Filter commands or enter a command line"
+                : "Start typing to filter commands"
+            }
           />
         </div>
         <Command.List label="Commands">
@@ -139,8 +163,56 @@ export default function CommandPalette({
               )}
             </Command.Item>
           ))}
+          {line && (
+            <Command.Item
+              value="run"
+              onSelect={() =>
+                safe(
+                  commands.runCommandEntry(activePane, {
+                    title: "",
+                    run: line,
+                    terminal: true,
+                    keep_terminal_open: true,
+                  }),
+                )
+              }
+            >
+              <span className={styles.line}>
+                Run <code>{line}</code>
+              </span>
+            </Command.Item>
+          )}
+          {line && (
+            <Command.Item value="save" onSelect={makeCommand}>
+              <span className={styles.line}>
+                Save <code>{line}</code>
+              </span>
+              <span className={styles.aside}>as command…</span>
+            </Command.Item>
+          )}
+          {making && !line && filteredCommands.length === 0 && (
+            <Command.Item value="new" onSelect={makeCommand}>
+              New command…
+            </Command.Item>
+          )}
         </Command.List>
       </Palette>
+      {making && (
+        <div className={styles.footer}>
+          <button
+            type="button"
+            tabIndex={-1}
+            onClick={editSelected}
+            disabled={!/^\d+$/.test(selected)}
+          >
+            Edit <kbd>F4</kbd>
+          </button>
+          <button type="button" tabIndex={-1} onClick={makeCommand}>
+            New{" "}
+            <kbd>{renderShortcut(IS_MAC ? "meta+n" : "ctrl+n").join("+")}</kbd>
+          </button>
+        </div>
+      )}
     </Dialog.Content>
   );
 }

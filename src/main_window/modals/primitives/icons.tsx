@@ -131,3 +131,36 @@ export function IconUndo() {
     </Icon>
   );
 }
+
+/// Two sheets, one behind the other: duplicate.
+export function IconDuplicate() {
+  return (
+    <Icon>
+      <rect x="5.75" y="5.75" width="8" height="8" rx="1.5" />
+      <path d="M10.25 2.25h-6.5a1.5 1.5 0 0 0-1.5 1.5v6.5" />
+    </Icon>
+  );
+}
+
+/// A bin: delete.
+export function IconDelete() {
+  return (
+    <Icon>
+      <line x1="2.5" y1="4.25" x2="13.5" y2="4.25" />
+      <path d="M6 4.25v-1.5h4v1.5" />
+      <path d="M4 4.25l.6 8a1.25 1.25 0 0 0 1.25 1.25h4.3a1.25 1.25 0 0 0 1.25-1.25l.6-8" />
+    </Icon>
+  );
+}
+
+/// An arrow up or down: move in a list.
+export function IconMove({ down }: { down?: boolean }) {
+  return (
+    <Icon>
+      <line x1="8" y1="3" x2="8" y2="13" />
+      <polyline
+        points={down ? "4.25 9.25 8 13 11.75 9.25" : "4.25 6.75 8 3 11.75 6.75"}
+      />
+    </Icon>
+  );
+}

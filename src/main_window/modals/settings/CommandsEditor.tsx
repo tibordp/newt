@@ -1,589 +1,478 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
-import { commands as ipc } from "../../../lib/bindings";
-import { unwrap, safeSilent } from "../../../lib/ipc";
+import { commands as ipc, type PaneHandle } from "../../../lib/bindings";
+import { safe } from "../../../lib/ipc";
+import { PreferencesState, UserCommandEntry } from "../../../lib/preferences";
+import { MainWindowState } from "../../types";
+import { IconAdd, IconDelete, IconDuplicate, IconMove } from "../primitives";
+import { CommandForm } from "../userCommands/CommandForm";
+import { isOffered } from "../userCommands/offered";
+import { STARTERS } from "../userCommands/starters";
 import {
-  CommandInfo,
-  ResolvedBinding,
-  UserCommandEntry,
-} from "../../../lib/preferences";
-import styles from "../SettingsEditor.module.scss";
+  commandName,
+  complete,
+  follow,
+  sameCommand,
+} from "../userCommands/template";
+import { TemplateReference } from "../userCommands/TemplateReference";
+import { useCommandList } from "../userCommands/useCommandList";
+import { usePreviews } from "../userCommands/usePreviews";
+import styles from "./CommandsEditor.module.scss";
 import {
   ConflictMark,
-  detectConflicts,
   findBindingOverlaps,
-  isCompleteKey,
-  KeyCaptureInput,
   shortcutChips,
-  whenLabel,
 } from "./keybindingHelpers";
 
-function emptyCommand(): UserCommandEntry {
-  return { title: "", run: "", terminal: false };
-}
+const BLANK: UserCommandEntry = { title: "", run: "", terminal: true };
+const NONE: UserCommandEntry[] = [];
 
+/// The command in the editor.
+type Open = {
+  /// Tells one from the next for the form's own state.
+  id: number;
+  /// Null until there is a command to save.
+  index: number | null;
+  /// What Revert goes back to; null for one made here.
+  original: UserCommandEntry | null;
+  saved: UserCommandEntry;
+  draft: UserCommandEntry;
+  focus?: "title" | "run";
+};
+
+/// The user commands: a list, and the picked one open beside it. What is
+/// typed is saved on leaving a field, not at every letter — a shortcut runs
+/// what is saved.
 export function CommandsEditor({
-  commands,
-  bindings,
-  allCommands,
+  preferences,
+  filter,
+  state,
+  paneHandle,
 }: {
-  commands: UserCommandEntry[];
-  bindings: ResolvedBinding[];
-  allCommands: CommandInfo[];
+  preferences: PreferencesState | null;
+  filter: string;
+  state: MainWindowState | null;
+  paneHandle: PaneHandle;
 }) {
-  const idBase = useId();
-  const [editingIndex, setEditingIndex] = useState<number | null>(null);
-  const [editForm, setEditForm] = useState<UserCommandEntry>(emptyCommand());
-  const [isAdding, setIsAdding] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  // Tracks the (key, when) the user has explicitly acknowledged as a
-  // conflict — same pattern as KeybindingsEditor.
-  const [acked, setAcked] = useState<{ key: string; when: string } | null>(
-    null,
-  );
+  const id = useId();
+  const store = useCommandList(preferences?.user_commands ?? NONE);
+  const { list } = store;
+  const listbox = useRef<HTMLUListElement>(null);
+  const nextId = useRef(0);
 
-  const commandsById = useMemo(() => {
-    const m = new Map<string, CommandInfo>();
-    for (const c of allCommands) m.set(c.id, c);
-    return m;
-  }, [allCommands]);
-
-  const overlaps = useMemo(
-    () =>
-      findBindingOverlaps(bindings, (id) => commandsById.get(id)?.name ?? id),
-    [bindings, commandsById],
-  );
-
-  const startEdit = (index: number) => {
-    setEditingIndex(index);
-    setEditForm({ ...commands[index] });
-    setIsAdding(false);
-    setError(null);
-    setAcked(null);
+  const entryAt = (index: number): Open | null => {
+    const entry = store.current()[index];
+    if (!entry) return null;
+    return {
+      id: nextId.current++,
+      index,
+      original: entry,
+      saved: entry,
+      draft: entry,
+    };
   };
-
-  const startAdd = () => {
-    setEditingIndex(null);
-    setEditForm(emptyCommand());
-    setIsAdding(true);
-    setError(null);
-    setAcked(null);
+  const [open, setOpenState] = useState<Open | null>(() => entryAt(0));
+  const latest = useRef(open);
+  const setOpen = (next: Open | null) => {
+    latest.current = next;
+    setOpenState(next);
   };
+  const [deleted, setDeleted] = useState<{
+    entry: UserCommandEntry;
+    index: number;
+  } | null>(null);
 
-  const cancelEdit = () => {
-    setEditingIndex(null);
-    setIsAdding(false);
-    setError(null);
-    setAcked(null);
-  };
-
-  // The keybinding for a user command always resolves with `pane_focused` —
-  // see `resolve_bindings` in preferences/mod.rs. The editForm's `when` field
-  // is a separate concept (file/directory/selection match for the command's
-  // run condition), not the dispatch context.
-  const KEYBINDING_WHEN = "pane_focused";
-
-  // The "own" command id while editing/adding — used so conflict detection
-  // doesn't flag the command's own current binding as a conflict with itself.
-  const ownCommandId =
-    editingIndex !== null ? `user_command_${editingIndex}` : "__new__";
-
-  const saveEdit = async () => {
-    try {
-      // We do NOT pre-clear conflicting bindings: the new binding wins by
-      // resolution order, and the user can later Reset either side to
-      // reclaim — Reset is symmetric and explicit.
-      if (isAdding) {
-        await unwrap(ipc.addUserCommandEntry(editForm));
-      } else if (editingIndex !== null) {
-        await unwrap(ipc.updateUserCommandEntry(editingIndex, editForm));
-      }
-      setEditingIndex(null);
-      setIsAdding(false);
-      setError(null);
-    } catch (e: any) {
-      setError(typeof e === "string" ? e : (e?.message ?? String(e)));
+  const save = () => {
+    const at = latest.current;
+    if (!at || sameCommand(at.draft, at.saved)) return;
+    if (at.index === null) {
+      if (!at.draft.run.trim()) return;
+      setOpen({ ...at, index: store.add(at.draft), saved: at.draft });
+    } else {
+      store.update(at.index, at.draft);
+      setOpen({ ...at, saved: at.draft });
     }
   };
 
-  const removeCommand = async (index: number) => {
-    await safeSilent(ipc.removeUserCommandEntry(index));
-    if (editingIndex === index) {
-      setEditingIndex(null);
-    }
+  // Closing the dialog, or going to another tab, is leaving the field too.
+  const saveNow = useRef(save);
+  saveNow.current = save;
+  useEffect(() => () => saveNow.current(), []);
+
+  const show = (index: number) => {
+    save();
+    setOpen(entryAt(index));
   };
 
-  const renderForm = () => {
-    const candidateKey = editForm.key ?? "";
-    const conflicts = candidateKey
-      ? detectConflicts(
-          candidateKey,
-          KEYBINDING_WHEN,
-          ownCommandId,
-          bindings,
-          commandsById,
-        )
-      : [];
-    const hardConflicts = conflicts.filter((c) => c.kind === "hard");
-    const softConflicts = conflicts.filter((c) => c.kind === "soft");
-    const keyValid = !candidateKey || isCompleteKey(candidateKey);
-    const ackMatches =
-      !!acked && acked.key === candidateKey && acked.when === KEYBINDING_WHEN;
-    const canSave = keyValid && (hardConflicts.length === 0 || ackMatches);
-    const invalidKeyId = `${idBase}-invalid-key`;
-    const conflictId = `${idBase}-conflict`;
-    const keyProblemIds =
-      [!keyValid && invalidKeyId, conflicts.length > 0 && conflictId]
-        .filter(Boolean)
-        .join(" ") || undefined;
+  const start = (entry: UserCommandEntry, focus: Open["focus"]) => {
+    save();
+    setOpen({
+      id: nextId.current++,
+      index: null,
+      original: null,
+      saved: BLANK,
+      draft: entry,
+      focus,
+    });
+    // A starter is a command already.
+    save();
+  };
 
-    return (
-      <div className={styles.commandForm}>
-        <label>
-          Title
-          <input
-            type="text"
-            value={editForm.title}
-            onChange={(e) =>
-              setEditForm({ ...editForm, title: e.target.value })
-            }
-            autoFocus
-          />
-        </label>
-        <label>
-          Run
-          <textarea
-            value={editForm.run}
-            onChange={(e) => setEditForm({ ...editForm, run: e.target.value })}
-            rows={3}
-            style={{ fontFamily: "monospace" }}
-          />
-        </label>
-        <div className={styles.commandFormRow}>
-          <label>
-            Key
-            <KeyCaptureInput
-              value={candidateKey}
-              onChange={(k) => {
-                setEditForm({ ...editForm, key: k || undefined });
-                setAcked(null);
-              }}
-              size="regular"
-              label="Key"
-              invalid={!keyValid || hardConflicts.length > 0}
-              describedBy={keyProblemIds}
-            />
-          </label>
-          <label>
-            Applies to
-            <select
-              value={editForm.applies_to ?? "any"}
-              onChange={(e) =>
-                setEditForm({
-                  ...editForm,
-                  applies_to:
-                    e.target.value === "any" ? undefined : e.target.value,
-                })
-              }
-            >
-              <option value="any">Any focused item</option>
-              <option value="file">Files only</option>
-              <option value="directory">Directories only</option>
-              <option value="selection">Selection</option>
-            </select>
-          </label>
-          <label>
-            <span className={styles.checkboxSpacer} aria-hidden="true">
-              &nbsp;
-            </span>
-            <span className={styles.checkboxRow}>
-              <input
-                type="checkbox"
-                checked={editForm.terminal}
-                onChange={(e) =>
-                  setEditForm({ ...editForm, terminal: e.target.checked })
-                }
-              />
-              Run in terminal
-            </span>
-          </label>
-          <label>
-            <span className={styles.checkboxSpacer} aria-hidden="true">
-              &nbsp;
-            </span>
-            <span className={styles.checkboxRow}>
-              {editForm.terminal ? (
-                <>
-                  <input
-                    type="checkbox"
-                    checked={!!editForm.keep_terminal_open}
-                    onChange={(e) =>
-                      setEditForm({
-                        ...editForm,
-                        keep_terminal_open: e.target.checked || undefined,
-                      })
-                    }
-                  />
-                  Keep terminal open
-                </>
-              ) : (
-                <>
-                  <input
-                    type="checkbox"
-                    checked={!!editForm.silent}
-                    onChange={(e) =>
-                      setEditForm({
-                        ...editForm,
-                        silent: e.target.checked || undefined,
-                      })
-                    }
-                  />
-                  Run silently
-                </>
-              )}
-            </span>
-          </label>
-        </div>
+  const remove = () => {
+    const at = latest.current;
+    if (!at) return;
+    if (at.index === null) {
+      setOpen(entryAt(store.current().length - 1));
+    } else {
+      setDeleted({ entry: at.draft, index: at.index });
+      store.remove(at.index);
+      setOpen(entryAt(Math.min(at.index, store.current().length - 1)));
+    }
+    listbox.current?.focus();
+  };
 
-        {!keyValid && (
-          <div id={invalidKeyId} className={styles.kbBannerWarn}>
-            Press a non-modifier key (letter, number, function key, etc.).
-          </div>
-        )}
+  const undoDelete = () => {
+    if (!deleted) return;
+    save();
+    setOpen(entryAt(store.add(deleted.entry, deleted.index)));
+    setDeleted(null);
+    listbox.current?.focus();
+  };
 
-        {hardConflicts.length > 0 && (
-          <div id={conflictId} className={styles.kbBannerError}>
-            <span>
-              Already used by{" "}
-              {hardConflicts
-                .map((c) => `${c.commandName} (${whenLabel(c.binding.when)})`)
-                .join(", ")}
-              .
-            </span>
-            {!ackMatches && (
-              <button
-                onClick={() =>
-                  setAcked({ key: candidateKey, when: KEYBINDING_WHEN })
-                }
-                disabled={!keyValid}
-                title="Acknowledge the conflict — Save will then overwrite the existing binding"
-              >
-                Override
-              </button>
-            )}
-          </div>
-        )}
+  const duplicate = () => {
+    save();
+    const at = latest.current;
+    if (!at || at.index === null) return;
+    const copy = {
+      ...at.draft,
+      title: `${commandName(at.draft)} copy`,
+      key: null,
+    };
+    const index = store.add(copy, at.index + 1);
+    setOpen({ ...entryAt(index)!, original: null, focus: "title" });
+  };
 
-        {hardConflicts.length === 0 && softConflicts.length > 0 && (
-          <div id={conflictId} className={styles.kbBannerWarn}>
-            Also used by{" "}
-            {softConflicts
-              .map((c) => `${c.commandName} (${whenLabel(c.binding.when)})`)
-              .join(", ")}
-          </div>
-        )}
+  const move = (step: 1 | -1) => {
+    save();
+    const at = latest.current;
+    if (!at || at.index === null) return;
+    const to = at.index + step;
+    if (to < 0 || to >= store.current().length) return;
+    store.move(at.index, to);
+    setOpen({ ...at, index: to });
+  };
 
-        {error && (
-          <div className={`${styles.kbBannerError} selectable`} role="alert">
-            {error}
-          </div>
-        )}
+  // The list can change from outside: another window, or the file itself.
+  useEffect(() => {
+    const at = latest.current;
+    if (!at) {
+      if (list.length > 0) setOpen(entryAt(0));
+      return;
+    }
+    if (at.index === null) return;
+    const index = follow(list, at.index, at.saved);
+    if (store.error !== null) {
+      // What couldn't be written stays, to be tried again.
+      setOpen({
+        ...at,
+        index,
+        saved: index === null ? BLANK : list[index],
+      });
+    } else if (index === null) {
+      setOpen(entryAt(Math.min(at.index, list.length - 1)));
+    } else if (!sameCommand(list[index], at.saved)) {
+      const untouched = sameCommand(at.draft, at.saved);
+      setOpen({
+        ...at,
+        index,
+        saved: list[index],
+        draft: untouched ? list[index] : at.draft,
+      });
+    } else if (index !== at.index) {
+      setOpen({ ...at, index });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list]);
 
-        <div className={styles.commandFormActions}>
-          {!isAdding && editingIndex !== null && (
-            <button onClick={() => removeCommand(editingIndex)}>Delete</button>
-          )}
-          <div className={styles.commandFormPrimary}>
-            <button onClick={cancelEdit}>Cancel</button>
-            <button
-              className="suggested"
-              onClick={() => saveEdit()}
-              disabled={!canSave}
-            >
-              Save
-            </button>
-          </div>
-        </div>
-      </div>
+  const rowId = open ? `${id}-row-${open.index}` : undefined;
+  useEffect(() => {
+    if (rowId) {
+      document.getElementById(rowId)?.scrollIntoView({ block: "nearest" });
+    }
+  }, [rowId]);
+
+  const wanted = filter.trim().toLowerCase();
+  const visible = list
+    .map((_, i) => i)
+    .filter((i) =>
+      `${list[i].title}\n${list[i].run}`.toLowerCase().includes(wanted),
     );
+  useEffect(() => {
+    if (!wanted || visible.length === 0) return;
+    const index = latest.current?.index;
+    if (index == null || !visible.includes(index)) show(visible[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wanted]);
+
+  const marks = usePreviews(
+    paneHandle,
+    list.map((entry) => entry.run),
+  );
+  const run = open?.draft.run ?? "";
+  const previews = usePreviews(paneHandle, [run]);
+  const preview = previews?.of.get(run);
+
+  const overlaps = useMemo(() => {
+    const names = new Map(preferences?.commands.map((c) => [c.id, c.name]));
+    return findBindingOverlaps(
+      preferences?.bindings ?? [],
+      (id) => names.get(id) ?? id,
+    );
+  }, [preferences]);
+
+  const onListKeyDown = (e: React.KeyboardEvent) => {
+    const position = visible.indexOf(open?.index ?? -1);
+    const go = (to: number) => {
+      const index = visible[Math.max(0, Math.min(to, visible.length - 1))];
+      if (index !== undefined && index !== open?.index) show(index);
+    };
+    switch (e.key) {
+      case "ArrowDown":
+      case "ArrowUp": {
+        const step = e.key === "ArrowDown" ? 1 : -1;
+        if (!e.altKey) go(position + step);
+        else if (!wanted) move(step);
+        break;
+      }
+      case "Home":
+        go(0);
+        break;
+      case "End":
+        go(visible.length - 1);
+        break;
+      case "Enter":
+        document
+          .getElementById(`${id}-editor`)
+          ?.querySelector("textarea")
+          ?.focus();
+        break;
+      case "Delete":
+      case "Backspace":
+        remove();
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
   };
+
+  const unsaved = open !== null && open.index === null;
+  const revertible =
+    open?.original != null && !sameCommand(open.draft, open.original);
+  const canMove = open?.index != null && !wanted;
 
   return (
-    <div className={styles.settingsList}>
-      {commands.length === 0 && !isAdding && (
-        <div
-          style={{ color: "var(--color-fg-muted)", padding: "var(--space-4)" }}
+    <div className={styles.workbench}>
+      <div className={styles.listColumn}>
+        <ul
+          ref={listbox}
+          className={styles.list}
+          role="listbox"
+          aria-label="Commands"
+          tabIndex={open ? 0 : -1}
+          aria-activedescendant={rowId}
+          onKeyDown={onListKeyDown}
         >
-          No user commands configured
-        </div>
-      )}
-      {commands.map((cmd, i) => (
-        <div key={i} className={styles.userCmdEntry}>
-          {editingIndex === i ? (
-            renderForm()
-          ) : (
-            <div className={styles.userCmdRow}>
-              <div className={styles.settingInfo}>
-                <div className={styles.userCmdHeader}>
-                  <span className={styles.settingLabel}>
-                    {cmd.title || "(untitled)"}
-                  </span>
-                  {cmd.key && (
-                    <span className={styles.userCmdShortcut}>
-                      {shortcutChips(cmd.key)}
-                      {/* User commands hold one key, so any overlap for
-                          this command id belongs to it. */}
-                      {(() => {
-                        const warn = overlaps
-                          .get(`user_command_${i}`)
-                          ?.values()
-                          .next().value;
-                        return warn ? <ConflictMark title={warn} /> : null;
-                      })()}
-                    </span>
-                  )}
-                </div>
-                {cmd.run.trim() ? (
-                  <pre className={styles.userCmdCode}>{cmd.run}</pre>
-                ) : (
-                  <pre className={styles.userCmdCodeEmpty}>(no command)</pre>
-                )}
-                {(cmd.applies_to ||
-                  cmd.terminal ||
-                  cmd.silent ||
-                  cmd.keep_terminal_open) && (
-                  <div className={styles.userCmdTags}>
-                    {cmd.applies_to && (
-                      <span className={styles.userCmdTag}>
-                        applies to {cmd.applies_to}
-                      </span>
-                    )}
-                    {cmd.terminal && (
-                      <span className={styles.userCmdTag}>terminal</span>
-                    )}
-                    {cmd.terminal && cmd.keep_terminal_open && (
-                      <span className={styles.userCmdTag}>keeps open</span>
-                    )}
-                    {!cmd.terminal && cmd.silent && (
-                      <span className={styles.userCmdTag}>silent</span>
-                    )}
-                  </div>
-                )}
-              </div>
-              <div className={styles.settingControl}>
-                <button onClick={() => startEdit(i)}>Edit</button>
-              </div>
-            </div>
-          )}
-        </div>
-      ))}
-      {isAdding && <div className={styles.userCmdEntry}>{renderForm()}</div>}
-      {!isAdding && (
-        <div style={{ padding: "var(--space-4) 0" }}>
-          <button onClick={startAdd}>Add Command</button>
-        </div>
-      )}
-      <div className={styles.templateHelp}>
-        <div className={styles.templateHelpTitle}>Template Reference</div>
-        <details>
-          <summary>Details</summary>
-          <div className={styles.templateHelpBody}>
-            <p>
-              The <b>Run</b> field uses{" "}
-              <button
-                type="button"
-                className={styles.inlineLink}
-                onClick={() =>
-                  safeSilent(ipc.openUrl("https://docs.rs/minijinja"))
+          {visible.map((i) => {
+            const isOpen = i === open?.index;
+            const entry = isOpen ? open.draft : list[i];
+            const problem = marks?.of.get(list[i].run)?.problem;
+            const overlap = overlaps
+              .get(`user_command_${i}`)
+              ?.values()
+              .next().value;
+            return (
+              <li
+                key={i}
+                id={`${id}-row-${i}`}
+                role="option"
+                aria-selected={isOpen}
+                onClick={() => {
+                  if (!isOpen) show(i);
+                }}
+              >
+                <span
+                  className={
+                    entry.title.trim() ? styles.title : styles.untitled
+                  }
+                >
+                  {commandName(entry) || "Untitled"}
+                </span>
+                {!entry.run.trim() ? (
+                  <ConflictMark title="Command is empty" />
+                ) : problem?.mistake ? (
+                  <ConflictMark title={`Template error: ${problem.message}`} />
+                ) : null}
+                {entry.key && shortcutChips(entry.key)}
+                {entry.key && overlap && <ConflictMark title={overlap} />}
+              </li>
+            );
+          })}
+          {unsaved && (
+            <li id={`${id}-row-null`} role="option" aria-selected>
+              <span
+                className={
+                  open.draft.title.trim() ? styles.title : styles.untitled
                 }
               >
-                Jinja2
-              </button>{" "}
-              templates. Everything inserted with <code>{"{{ … }}"}</code> is
-              quoted for the shell the command runs in, so a file name is always
-              one argument; a list becomes one argument per item. Use{" "}
-              <code>raw</code> to insert shell syntax as-is.
-            </p>
-
-            <h4>Variables</h4>
-            <table>
-              <tbody>
-                <tr>
-                  <td>
-                    <code>{"{{ dir }}"}</code>
-                  </td>
-                  <td>Current pane directory</td>
-                </tr>
-                <tr>
-                  <td>
-                    <code>{"{{ other_dir }}"}</code>
-                  </td>
-                  <td>Other pane directory</td>
-                </tr>
-                <tr>
-                  <td>
-                    <code>{"{{ hostname }}"}</code>
-                  </td>
-                  <td>Machine hostname</td>
-                </tr>
-                <tr>
-                  <td>
-                    <code>{"{{ env.HOME }}"}</code>
-                  </td>
-                  <td>Environment variable (any name)</td>
-                </tr>
-                <tr>
-                  <td>
-                    <code>{"{{ file.name }}"}</code>
-                  </td>
-                  <td>Focused file name</td>
-                </tr>
-                <tr>
-                  <td>
-                    <code>{"{{ file.path }}"}</code>
-                  </td>
-                  <td>Focused file full path</td>
-                </tr>
-                <tr>
-                  <td>
-                    <code>{"{{ file.source }}"}</code>
-                  </td>
-                  <td>
-                    Underlying real path for virtual entries (e.g. search hits);
-                    empty for ordinary files
-                  </td>
-                </tr>
-                <tr>
-                  <td>
-                    <code>{"{{ file.stem }}"}</code>
-                  </td>
-                  <td>Filename without extension</td>
-                </tr>
-                <tr>
-                  <td>
-                    <code>{"{{ file.ext }}"}</code>
-                  </td>
-                  <td>File extension</td>
-                </tr>
-                <tr>
-                  <td>
-                    <code>{"{{ file.size }}"}</code>
-                  </td>
-                  <td>File size in bytes</td>
-                </tr>
-                <tr>
-                  <td>
-                    <code>{"{{ file.modified }}"}</code>
-                  </td>
-                  <td>Last modified (Unix timestamp)</td>
-                </tr>
-                <tr>
-                  <td>
-                    <code>{"{{ file.is_dir }}"}</code>
-                  </td>
-                  <td>Whether focused item is a directory</td>
-                </tr>
-                <tr>
-                  <td>
-                    <code>{"{{ files }}"}</code>
-                  </td>
-                  <td>Selected files (or focused file)</td>
-                </tr>
-              </tbody>
-            </table>
-
-            <h4>Filters</h4>
-            <table>
-              <tbody>
-                <tr>
-                  <td>
-                    <code>{"raw"}</code>
-                  </td>
-                  <td>Insert as-is, without quoting</td>
-                </tr>
-                <tr>
-                  <td>
-                    <code>{"shell_quote"}</code>
-                  </td>
-                  <td>Quote explicitly (already done by default)</td>
-                </tr>
-                <tr>
-                  <td>
-                    <code>{"basename"}</code>
-                  </td>
-                  <td>Extract filename from path</td>
-                </tr>
-                <tr>
-                  <td>
-                    <code>{"dirname"}</code>
-                  </td>
-                  <td>Extract directory from path</td>
-                </tr>
-                <tr>
-                  <td>
-                    <code>{"stem"}</code>
-                  </td>
-                  <td>Filename without extension</td>
-                </tr>
-                <tr>
-                  <td>
-                    <code>{"ext"}</code>
-                  </td>
-                  <td>Extract extension from path</td>
-                </tr>
-                <tr>
-                  <td>
-                    <code>{"regex_replace(pattern, replacement)"}</code>
-                  </td>
-                  <td>Regex substitution</td>
-                </tr>
-                <tr>
-                  <td>
-                    <code>{"join_path"}</code>
-                  </td>
-                  <td>Join path segments</td>
-                </tr>
-              </tbody>
-            </table>
-
-            <h4>Functions</h4>
-            <table>
-              <tbody>
-                <tr>
-                  <td>
-                    <code>{'prompt("Label", default="")'}</code>
-                  </td>
-                  <td>Show input dialog before running</td>
-                </tr>
-                <tr>
-                  <td>
-                    <code>{'confirm("Are you sure?")'}</code>
-                  </td>
-                  <td>Show confirmation — aborts if declined</td>
-                </tr>
-              </tbody>
-            </table>
-
-            <h4>Examples</h4>
-            <pre className={styles.userCmdCode}>
-              {
-                "tar czf {{ file.stem }}.tar.gz {{ files | map(attribute='name') }}"
-              }
-            </pre>
-            <pre className={styles.userCmdCode}>
-              {'mv -- {{ file.name }} {{ prompt("New name", file.name) }}'}
-            </pre>
-            <pre className={styles.userCmdCode}>
-              {'ls {{ prompt("Flags", "-la") | raw }} {{ dir }}'}
-            </pre>
-            <pre className={styles.userCmdCode}>
-              {
-                '{% do confirm("Play " ~ file.name ~ "?" ) %} paplay {{ file.path }}'
-              }
-            </pre>
+                {open.draft.title.trim() || "New command"}
+              </span>
+            </li>
+          )}
+          {wanted && visible.length === 0 && !unsaved && (
+            <li role="presentation" className={styles.noMatch}>
+              No commands found
+            </li>
+          )}
+        </ul>
+        {deleted && (
+          <div className={styles.deleted} role="status">
+            <span>Deleted “{commandName(deleted.entry) || "Untitled"}”</span>
+            <button type="button" onClick={undoDelete}>
+              Undo
+            </button>
           </div>
-        </details>
+        )}
+        <div className={styles.actions} role="toolbar" aria-label="Commands">
+          <button
+            type="button"
+            onClick={() => start(BLANK, "title")}
+            title="New command"
+            aria-label="New command"
+          >
+            <IconAdd />
+          </button>
+          <button
+            type="button"
+            onClick={duplicate}
+            disabled={open?.index == null}
+            title="Duplicate"
+            aria-label="Duplicate"
+          >
+            <IconDuplicate />
+          </button>
+          <button
+            type="button"
+            onClick={remove}
+            disabled={!open}
+            title="Delete"
+            aria-label="Delete"
+          >
+            <IconDelete />
+          </button>
+          <span className={styles.spacer} />
+          <button
+            type="button"
+            onClick={() => move(-1)}
+            disabled={!canMove}
+            title={`Move up (${ALT}↑)`}
+            aria-label="Move up"
+          >
+            <IconMove />
+          </button>
+          <button
+            type="button"
+            onClick={() => move(1)}
+            disabled={!canMove}
+            title={`Move down (${ALT}↓)`}
+            aria-label="Move down"
+          >
+            <IconMove down />
+          </button>
+        </div>
+      </div>
+      <div
+        id={`${id}-editor`}
+        className={styles.editor}
+        onBlur={(e) => {
+          // A window losing the focus leaves it on the field.
+          if (e.target !== document.activeElement) save();
+        }}
+      >
+        {open ? (
+          <>
+            <CommandForm
+              key={open.id}
+              value={open.draft}
+              index={open.index}
+              onChange={(draft, whole) => {
+                setOpen({ ...latest.current!, draft: complete(draft) });
+                if (whole) save();
+              }}
+              preferences={preferences}
+              paneHandle={paneHandle}
+              preview={preview}
+              target={previews?.target}
+              offeredHere={isOffered(open.draft, state)}
+              autoFocus={open.focus}
+            />
+            {store.error && (
+              <div className={`${styles.error} selectable`} role="alert">
+                Couldn’t save: {store.error}
+              </div>
+            )}
+            <TemplateReference />
+            <div className={styles.editorActions}>
+              {revertible && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOpen({ ...open, draft: open.original! });
+                    save();
+                    listbox.current?.focus();
+                  }}
+                  title="Discard changes to this command"
+                >
+                  Revert
+                </button>
+              )}
+              <button
+                type="button"
+                className={styles.runNow}
+                disabled={!run.trim() || !preview || !!preview.problem}
+                onClick={() => {
+                  save();
+                  safe(ipc.runCommandEntry(paneHandle, open.draft));
+                }}
+              >
+                Run Now
+              </button>
+            </div>
+          </>
+        ) : (
+          <div className={styles.empty}>
+            <p>No user commands yet. Start with an example:</p>
+            <div className={styles.starters}>
+              {STARTERS.map((starter) => (
+                <button
+                  key={starter.title}
+                  type="button"
+                  onClick={() => start(starter, "run")}
+                >
+                  {starter.title}
+                  <code>{starter.run}</code>
+                </button>
+              ))}
+            </div>
+            <button type="button" onClick={() => start(BLANK, "title")}>
+              New Command
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
 }
+
+const ALT = navigator.platform.startsWith("Mac") ? "⌥" : "Alt+";

@@ -4,6 +4,7 @@ import { safe } from "../../lib/ipc";
 import { MainWindowState } from "../types";
 import { PreferencesState } from "../../lib/preferences";
 import BatchRenameContent from "./BatchRename";
+import CommandEditorContent from "./CommandEditor";
 import CommandPaletteContent from "./CommandPalette";
 import ConnectionLogContent from "./ConnectionLogDialog";
 import HotPathsContent from "./HotPaths";
@@ -50,6 +51,15 @@ export default function ModalRouter({
             categoryFilter={state?.modal?.data?.category_filter}
           />
         );
+      case "command_editor":
+        return state?.modal?.type === "command_editor" ? (
+          <CommandEditorContent
+            {...state.modal.data}
+            paneHandle={state.modal.context.pane_handle ?? 0}
+            preferences={preferences}
+            state={state}
+          />
+        ) : null;
       case "hot_paths":
         return <HotPathsContent state={state} />;
       case "batch_rename":
@@ -80,6 +90,7 @@ export default function ModalRouter({
             association={state?.modal?.data?.association ?? null}
             query={state?.modal?.data?.query ?? null}
             paneHandle={state?.modal?.context?.pane_handle ?? null}
+            state={state}
           />
         );
       case "connection_log":

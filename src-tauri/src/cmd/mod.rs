@@ -342,10 +342,14 @@ pub fn create_specta_builder() -> Builder<Wry> {
             preferences::undo_add_bookmark,
             // User commands
             crate::user_commands::run_user_command,
+            crate::user_commands::run_command_entry,
             crate::user_commands::execute_user_command,
+            crate::user_commands::preview_user_commands,
+            crate::user_commands::open_command_editor,
             crate::user_commands::add_user_command_entry,
             crate::user_commands::remove_user_command_entry,
             crate::user_commands::update_user_command_entry,
+            crate::user_commands::move_user_command_entry,
             // cmd_* commands (palette / keyboard shortcut entry points)
             dialog::cmd_rename,
             dialog::cmd_batch_rename,

@@ -1,0 +1,266 @@
+@use "../../../styles/focus-ring";
+@use "../../../styles/forced-colors" as fc;
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.row {
+  display: flex;
+  gap: var(--space-5);
+  align-items: flex-start;
+}
+
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.label {
+  display: block;
+  color: var(--color-fg-muted);
+  margin-bottom: var(--space-2);
+}
+
+.labelRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--space-2);
+  color: var(--color-fg-muted);
+}
+
+.plainButton {
+  border-color: transparent;
+  background: none;
+  color: var(--color-fg-muted);
+  padding: 0 var(--space-3);
+
+  &:hover {
+    color: var(--color-fg);
+  }
+
+  kbd {
+    font-family: var(--font-mono);
+    font-size: var(--font-size-xs);
+  }
+}
+
+.shortcut {
+  width: 240px;
+
+  // The capture field fills the column.
+  [role="textbox"] {
+    width: 100%;
+    min-width: 0;
+    min-height: var(--control-height);
+    padding-block: 0;
+  }
+}
+
+.shortcutProblem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  margin-top: var(--space-2);
+  font-size: var(--font-size-sm);
+
+  span {
+    flex-basis: 100%;
+  }
+
+  .plainButton {
+    padding: 0;
+    font-size: inherit;
+    color: var(--color-accent);
+  }
+}
+
+// The text is drawn by the `pre`, with the field on top of it, itself
+// transparent: both have to break lines at the same places.
+.commandLine {
+  position: relative;
+
+  pre,
+  textarea {
+    margin: 0;
+    width: 100%;
+    box-sizing: border-box;
+    padding: var(--space-3) var(--space-4);
+    font-family: var(--font-mono);
+    font-size: var(--font-size-sm);
+    line-height: 1.6;
+    letter-spacing: normal;
+    tab-size: 4;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    border: 1px solid transparent;
+  }
+
+  pre {
+    min-height: calc(3lh + 2 * var(--space-3) + 2px);
+    color: var(--color-fg);
+    background: var(--color-input-bg);
+    border-radius: var(--radius-control);
+  }
+
+  textarea {
+    position: absolute;
+    inset: 0;
+    height: 100%;
+    resize: none;
+    overflow: hidden;
+    border-color: var(--color-input-border);
+    border-bottom-color: var(--color-input-border-bottom);
+    background: none;
+    color: transparent;
+    caret-color: var(--color-fg);
+  }
+
+  @media (forced-colors: active) {
+    pre {
+      visibility: hidden;
+    }
+
+    textarea {
+      color: CanvasText;
+    }
+  }
+}
+
+.text {
+  color: inherit;
+}
+
+.tag,
+.filter {
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+}
+
+.filter {
+  color: var(--color-fg-muted);
+}
+
+.values {
+  z-index: 202;
+  width: 460px;
+  max-width: var(--radix-popover-content-available-width);
+  max-height: min(380px, var(--radix-popover-content-available-height));
+  box-sizing: border-box;
+  overflow-y: auto;
+  padding: var(--menu-padding);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-menu);
+  box-shadow: var(--shadow-dialog);
+}
+
+.valueGroup {
+  padding: var(--space-3) var(--space-4) var(--space-1);
+  font-size: var(--font-size-xs);
+  color: var(--color-fg-muted);
+}
+
+.value {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-5);
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-menu-item);
+
+  code {
+    flex: 0 0 110px;
+    font-family: var(--font-mono);
+    font-size: var(--font-size-sm);
+  }
+
+  span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--color-fg-muted);
+  }
+
+  &:hover {
+    background: var(--color-cursor-inactive);
+  }
+
+  &[aria-selected="true"] {
+    background: var(--color-highlight-bg);
+    color: var(--color-highlight-fg);
+
+    span {
+      color: inherit;
+    }
+    @include fc.selected;
+  }
+}
+
+.preview {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  // As tall as a line of command makes it, so typing the first letters
+  // doesn't move what is below.
+  min-height: calc(3lh + var(--space-5));
+
+  code {
+    display: block;
+    max-height: 12lh;
+    overflow-y: auto;
+    padding: 0 var(--space-4) var(--space-3);
+    font-family: var(--font-mono);
+    font-size: var(--font-size-sm);
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+
+.previewCaption {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-5);
+  padding: var(--space-3) var(--space-4) var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-fg-muted);
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+.inserted {
+  font-weight: 600;
+}
+
+.mistake,
+.notHere {
+  padding: 0 var(--space-4) var(--space-3);
+}
+
+.mistake {
+  color: var(--color-error);
+}
+
+.asks {
+  padding: 0 var(--space-4) var(--space-3);
+  font-size: var(--font-size-sm);
+  color: var(--color-fg-muted);
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-5) var(--space-8);
+}
+
+.dependent {
+  margin-top: var(--space-3);
+}
