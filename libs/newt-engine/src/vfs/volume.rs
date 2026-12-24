@@ -232,6 +232,8 @@ pub(crate) struct MountInfoEntry {
     pub(crate) mount_point: String,
     pub(crate) fs_type: String,
     pub(crate) source: String,
+    /// The mount's own and the filesystem's, as `mount` has them.
+    pub(crate) options: String,
 }
 
 /// The process's mount table, decoded. Empty when `/proc` is unavailable.
@@ -245,21 +247,30 @@ pub(crate) fn read_mountinfo() -> Vec<MountInfoEntry> {
         .filter_map(|line| {
             let fields: Vec<&str> = line.split_whitespace().collect();
             let sep = fields.iter().position(|&f| f == "-")?;
-            if fields.len() < 5 || fields.len() < sep + 3 {
+            if fields.len() < 6 || fields.len() < sep + 3 {
                 return None;
             }
             Some(MountInfoEntry {
                 mount_point: unescape_mountinfo(fields[4]),
                 fs_type: fields[sep + 1].to_string(),
                 source: unescape_mountinfo(fields[sep + 2]),
+                options: {
+                    let mut options: Vec<_> = fields[5].split(',').collect();
+                    for option in fields.get(sep + 3).unwrap_or(&"").split(',') {
+                        if !option.is_empty() && !options.contains(&option) {
+                            options.push(option);
+                        }
+                    }
+                    unescape_mountinfo(&options.join(","))
+                },
             })
         })
         .collect()
 }
 
+/// The mount `path` is on: the longest mount point that is a prefix of it.
 #[cfg(target_os = "linux")]
-pub fn probe_native(path: &std::path::Path) -> Option<VolumeInfo> {
-    // Longest mount point that is a prefix of `path` = the containing mount.
+pub(crate) fn containing_mount(path: &std::path::Path) -> Option<MountInfoEntry> {
     let mut best: Option<MountInfoEntry> = None;
     for entry in read_mountinfo() {
         if !path.starts_with(std::path::Path::new(&entry.mount_point)) {
@@ -272,7 +283,12 @@ pub fn probe_native(path: &std::path::Path) -> Option<VolumeInfo> {
             best = Some(entry);
         }
     }
-    let best = best?;
+    best
+}
+
+#[cfg(target_os = "linux")]
+pub fn probe_native(path: &std::path::Path) -> Option<VolumeInfo> {
+    let best = containing_mount(path)?;
     // Under the gvfs FUSE bridge, the mount is the per-location directory.
     if best.fs_type == GVFS_FUSE {
         let mount_point = std::path::Path::new(&best.mount_point);
@@ -318,6 +334,7 @@ pub(crate) fn classify(entry: &MountInfoEntry) -> VolumeInfo {
         mount_point,
         fs_type,
         source,
+        ..
     } = entry;
     let (kind, target) = if is_network_fs(fs_type) {
         (VolumeKind::Network, Some(source.clone()))
@@ -340,7 +357,7 @@ pub(crate) fn classify(entry: &MountInfoEntry) -> VolumeInfo {
     VolumeInfo {
         kind,
         fs_type: Some(fs_type.clone()),
-        label: linux_label(source),
+        label: udev_name("by-label", source),
         target,
         mount_point: Some(
             newt_common::path::PathBuf::from_native(std::path::Path::new(mount_point))
@@ -445,11 +462,15 @@ fn linux_removable(source: &str) -> bool {
         .unwrap_or(false)
 }
 
-/// Volume label via the udev `/dev/disk/by-label` symlinks.
+/// What udev calls a block device in one of the folders of `/dev/disk`:
+/// its label, its UUID.
 #[cfg(target_os = "linux")]
-fn linux_label(source: &str) -> Option<String> {
+pub(crate) fn udev_name(folder: &str, source: &str) -> Option<String> {
     let canon = std::fs::canonicalize(source).ok()?;
-    for entry in std::fs::read_dir("/dev/disk/by-label").ok()?.flatten() {
+    for entry in std::fs::read_dir(format!("/dev/disk/{folder}"))
+        .ok()?
+        .flatten()
+    {
         if std::fs::canonicalize(entry.path()).is_ok_and(|p| p == canon) {
             return Some(unescape_udev(&entry.file_name().to_string_lossy()));
         }

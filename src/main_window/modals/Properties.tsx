@@ -13,11 +13,13 @@ import { formatDateTime } from "../../lib/datetime";
 import { usePreferences } from "../../lib/preferences";
 import { useLocale } from "../../lib/locale";
 import { formatBytes, useSizeUnits } from "../../lib/size";
-import type { SizeUnits } from "../../lib/bindings";
+import type { PropertyRow, SizeUnits, SpecialFile } from "../../lib/bindings";
 import { CommonDialogProps, ModalDataOf } from "./ModalContent";
 import {
   FlagGroup,
   flagGroups,
+  RowValueText,
+  volumeRows,
   PropertySheetTab,
   SheetProblem,
   tabOf,
@@ -42,6 +44,13 @@ type PropertiesProps = CommonDialogProps & ModalDataOf<"properties">;
 
 const MIXED = "(mixed)";
 const GENERAL = "General";
+
+const SPECIAL_LABELS: Record<SpecialFile, string> = {
+  fifo: "Named pipe",
+  socket: "Socket",
+  char_device: "Character device",
+  block_device: "Block device",
+};
 
 function formatUserGroup(ug: UserGroup | null, isSingle: boolean): string {
   if (!ug) return isSingle ? "-" : MIXED;
@@ -298,15 +307,17 @@ function FolderSizeRows({
 // Volume classification + space, shown for volume-root properties.
 function VolumeSection({
   fsStats,
+  rows,
   units,
   locale,
 }: {
-  fsStats: FsStats;
+  /// Only where the dialog is about the volume.
+  fsStats: FsStats | null;
+  rows: PropertyRow[];
   units: SizeUnits;
   locale?: string;
 }) {
-  const volume = fsStats.volume;
-  const used = fsStats.total_bytes - fsStats.free_bytes;
+  const volume = fsStats?.volume;
   return (
     <dl className={styles.infoList}>
       {volume && (
@@ -320,15 +331,42 @@ function VolumeSection({
       )}
       {volume?.label && <InfoRow label="Volume label" value={volume.label} />}
       {volume?.target && <InfoRow label="Target" value={volume.target} />}
-      <InfoRow
-        label="Capacity"
-        value={formatSize(fsStats.total_bytes, units, locale)}
-      />
-      <InfoRow label="Used" value={formatSize(used, units, locale)} />
-      <InfoRow
-        label="Free"
-        value={formatSize(fsStats.available_bytes, units, locale)}
-      />
+      {fsStats && (
+        <>
+          <InfoRow
+            label="Capacity"
+            value={formatSize(fsStats.total_bytes, units, locale)}
+          />
+          <InfoRow
+            label="Used"
+            value={formatSize(
+              fsStats.total_bytes - fsStats.free_bytes,
+              units,
+              locale,
+            )}
+          />
+          <InfoRow
+            label="Free"
+            value={formatSize(fsStats.available_bytes, units, locale)}
+          />
+        </>
+      )}
+      {rows.map(
+        ({ key, label, value }) =>
+          value && (
+            <InfoRow
+              key={key}
+              label={label}
+              value={
+                value.size !== undefined ? (
+                  formatSize(value.size, units, locale)
+                ) : (
+                  <RowValueText value={value} />
+                )
+              }
+            />
+          ),
+      )}
     </dl>
   );
 }
@@ -344,6 +382,7 @@ export default function Properties({
   device_id,
   is_dir,
   symlink,
+  special,
   can_set_metadata,
   mode_set: initialModeSet,
   mode_clear: initialModeClear,
@@ -379,6 +418,7 @@ export default function Properties({
   const sheetEdits = useSheetEdits(sheet, recursive);
   const sheetOps = sheetEdits.ops;
   const flags = flagGroups(sheetEdits);
+  const volume = paths.length === 1 ? volumeRows(sheetEdits) : [];
   const preferences = usePreferences();
   const locale = useLocale();
   const units = useSizeUnits();
@@ -496,7 +536,13 @@ export default function Properties({
       ? formatDateTime(time.same, dateFormat, timeFormat, locale)
       : MIXED;
 
-  const typeLabel = symlink ? "Symbolic link" : is_dir ? "Directory" : "File";
+  const typeLabel = symlink
+    ? "Symbolic link"
+    : special
+      ? SPECIAL_LABELS[special]
+      : is_dir
+        ? "Directory"
+        : "File";
 
   const sheetEditable = sheetEdits.editable;
   const applyHint =
@@ -638,9 +684,10 @@ export default function Properties({
                       )}
                     </dl>
                   )}
-                  {fs_stats && (
+                  {(fs_stats || volume.length > 0) && (
                     <VolumeSection
                       fsStats={fs_stats}
+                      rows={volume}
                       units={units}
                       locale={locale}
                     />

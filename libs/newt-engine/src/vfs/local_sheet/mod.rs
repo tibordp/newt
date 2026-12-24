@@ -2,6 +2,7 @@
 //! every filesystem has.
 
 mod acl;
+mod facts;
 mod flags;
 #[cfg(windows)]
 mod reparse;
@@ -9,10 +10,13 @@ mod reparse;
 mod streams;
 #[cfg(target_os = "macos")]
 mod tags;
+#[cfg(target_os = "macos")]
+mod url;
+mod volume;
 #[cfg(unix)]
 mod xattrs;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::Metadata;
 use std::path::Path as StdPath;
 
@@ -21,8 +25,8 @@ use newt_common::path::Path;
 
 use super::LocalVfs;
 use super::properties::{
-    PropertyChange, PropertyField, PropertyFieldValue, PropertyGroup, PropertyPatch, PropertySheet,
-    PropertyValuePatch, apply_fixed_part,
+    PropertyChange, PropertyField, PropertyFieldValue, PropertyGroup, PropertyPatch, PropertyRow,
+    PropertySheet, PropertyValuePatch, RowValue, VOLUME_FIELD, apply_fixed_part,
 };
 use flags::FlagChange;
 
@@ -38,6 +42,7 @@ type Read = fn(&StdPath, &Metadata) -> Result<Option<PropertyFieldValue>, Error>
 const DETAILS: &[(&str, &str, Read)] = &[
     #[cfg(target_os = "macos")]
     (TAGS, "Tags", tags::read),
+    ("local.facts", "Information", facts::read),
     #[cfg(windows)]
     ("local.reparse_point", "Reparse point", reparse::read),
     #[cfg(unix)]
@@ -46,6 +51,27 @@ const DETAILS: &[(&str, &str, Read)] = &[
     (STREAMS, "Streams", streams::read),
     ("local.acl", "Access control", acl::read),
 ];
+
+/// A list that is only shown, of labels and values. A label can come more
+/// than once.
+fn shown(rows: impl IntoIterator<Item = (String, RowValue)>) -> PropertyFieldValue {
+    let mut seen: HashMap<String, u32> = HashMap::new();
+    let rows = rows
+        .into_iter()
+        .map(|(label, value)| {
+            let nth = seen.entry(label.clone()).or_default();
+            *nth += 1;
+            PropertyRow {
+                key: format!("{label} {nth}"),
+                label,
+                value: Some(value),
+                editable: false,
+                removable: false,
+            }
+        })
+        .collect();
+    PropertyFieldValue::List { rows, add: None }
+}
 
 fn editable(key: &str) -> bool {
     [TAGS, XATTRS, STREAMS].contains(&key)
@@ -72,6 +98,19 @@ pub(super) fn sheet(path: &StdPath) -> Result<PropertySheet, Error> {
                 label: String::new(),
                 value,
                 editable: editable(key),
+                write_only: false,
+            }],
+        });
+    }
+    if let Some(value) = volume::read(path, &meta) {
+        groups.push(PropertyGroup {
+            tab: None,
+            label: "Volume".to_string(),
+            fields: vec![PropertyField {
+                key: VOLUME_FIELD.to_string(),
+                label: String::new(),
+                value,
+                editable: false,
                 write_only: false,
             }],
         });

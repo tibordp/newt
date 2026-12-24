@@ -1,12 +1,11 @@
 //! Access control lists, for reading only.
 
-use std::collections::HashMap;
 use std::fs::Metadata;
 use std::path::Path;
 
 use newt_common::Error;
 
-use crate::vfs::properties::{PropertyFieldValue, PropertyRow};
+use crate::vfs::properties::PropertyFieldValue;
 
 struct Entry {
     who: String,
@@ -14,23 +13,11 @@ struct Entry {
 }
 
 pub(super) fn read(path: &Path, meta: &Metadata) -> Result<Option<PropertyFieldValue>, Error> {
-    let mut seen: HashMap<String, u32> = HashMap::new();
-    let rows = os::entries(path, meta)?
-        .into_iter()
-        .map(|entry| {
-            // One account can have several entries.
-            let nth = seen.entry(entry.who.clone()).or_default();
-            *nth += 1;
-            PropertyRow {
-                key: format!("{} {}", entry.who, nth),
-                label: entry.who,
-                value: Some(entry.rights.into()),
-                editable: false,
-                removable: false,
-            }
-        })
-        .collect();
-    Ok(Some(PropertyFieldValue::List { rows, add: None }))
+    // One account can have several entries.
+    let entries = os::entries(path, meta)?.into_iter();
+    Ok(Some(super::shown(
+        entries.map(|entry| (entry.who, entry.rights.into())),
+    )))
 }
 
 #[cfg(target_os = "macos")]
@@ -158,6 +145,9 @@ fn posix_entries(
 }
 
 #[cfg(windows)]
+pub(super) use os::{account_name, sid_text};
+
+#[cfg(windows)]
 mod os {
     use super::*;
     use crate::vfs::attributes::{Attribute, AttributeKind};
@@ -233,6 +223,13 @@ mod os {
     /// # Safety
     /// `sid` points to a valid SID.
     unsafe fn account(sid: PSID) -> String {
+        // SAFETY: as the caller promises.
+        unsafe { account_name(sid).unwrap_or_else(|| sid_text(sid)) }
+    }
+
+    /// # Safety
+    /// `sid` points to a valid SID.
+    pub(in super::super) unsafe fn account_name(sid: PSID) -> Option<String> {
         let mut name = [0u16; 256];
         let mut domain = [0u16; 256];
         let mut name_len = name.len() as u32;
@@ -253,12 +250,18 @@ mod os {
         if found != 0 {
             let name = String::from_utf16_lossy(&name[..name_len as usize]);
             let domain = String::from_utf16_lossy(&domain[..domain_len as usize]);
-            return if domain.is_empty() {
+            return Some(if domain.is_empty() {
                 name
             } else {
                 format!("{domain}\\{name}")
-            };
+            });
         }
+        None
+    }
+
+    /// # Safety
+    /// `sid` points to a valid SID.
+    pub(in super::super) unsafe fn sid_text(sid: PSID) -> String {
         let mut text = std::ptr::null_mut();
         // SAFETY: on success `text` is a NUL-terminated string to be freed.
         unsafe {

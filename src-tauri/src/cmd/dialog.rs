@@ -194,21 +194,15 @@ pub async fn dialog(
                         .and_then(|vi| vi.descriptor(pane_path.vfs_id));
                     let can_set_metadata =
                         descriptor.as_ref().is_some_and(|d| d.can_set_metadata());
-                    // Directories only carry a sheet where they're real,
-                    // stattable objects (not S3-style synthetic prefixes).
-                    let sheet = if descriptor
-                        .as_ref()
-                        .is_some_and(|d| !d.property_tabs().is_empty() && d.can_stat_directories())
-                    {
-                        PropertySheetState::Loading {
+                    let sheet = match has_folder_sheet(&ctx, target.vfs_id)? {
+                        true => PropertySheetState::Loading {
                             fetch: SheetFetch::start(
                                 &ctx,
                                 target.vfs_id,
                                 vec![target.path.clone()],
                             )?,
-                        }
-                    } else {
-                        PropertySheetState::Hidden
+                        },
+                        false => PropertySheetState::Hidden,
                     };
 
                     let name = pane_path
@@ -247,6 +241,7 @@ pub async fn dialog(
                         device_id: dir_entry.and_then(|f| f.device_id),
                         is_dir: true,
                         symlink: None,
+                        special: None,
                         mode_set: mode.unwrap_or(0),
                         mode_clear: mode.map(|m| !m & MODE_MASK).unwrap_or(0),
                         has_mode: mode.is_some(),
@@ -298,6 +293,16 @@ pub async fn dialog(
                     };
                     let root_path = VfsPath::new(pane_path.vfs_id, root);
                     let name = ctx.format_vfs_path(&root_path);
+                    let sheet = match has_folder_sheet(&ctx, root_path.vfs_id)? {
+                        true => PropertySheetState::Loading {
+                            fetch: SheetFetch::start_volume(
+                                &ctx,
+                                root_path.vfs_id,
+                                root_path.path.clone(),
+                            )?,
+                        },
+                        false => PropertySheetState::Hidden,
+                    };
 
                     // The pane's listing stats describe this same volume;
                     // no stat of the root itself, so the file rows
@@ -314,6 +319,7 @@ pub async fn dialog(
                         device_id: None,
                         is_dir: true,
                         symlink: None,
+                        special: None,
                         mode_set: 0,
                         mode_clear: 0,
                         has_mode: false,
@@ -325,7 +331,7 @@ pub async fn dialog(
                         created: None,
                         can_set_created: false,
                         changed: None,
-                        sheet: PropertySheetState::Hidden,
+                        sheet,
                         sheet_tabs: Vec::new(),
                         has_security_page: false,
                         fs_stats,
@@ -411,6 +417,10 @@ pub async fn dialog(
                     } else {
                         None
                     };
+                    let special = match files.as_slice() {
+                        [file] => file.mode.as_ref().and_then(|mode| mode.special()),
+                        _ => None,
+                    };
 
                     // Tri-state mode: mode_set = bits ON in ALL files,
                     // mode_clear = bits OFF in ALL files.
@@ -489,6 +499,7 @@ pub async fn dialog(
                         device_id,
                         is_dir,
                         symlink,
+                        special,
                         mode_set,
                         mode_clear,
                         has_mode,
@@ -1186,6 +1197,13 @@ pub async fn batch_rename_start(ctx: MainWindowContext, rule: Rule) -> Result<()
         gs.close_modal();
         Ok(())
     })
+}
+
+/// Whether a folder has a sheet: only where folders are real, not made up
+/// from the names of objects.
+fn has_folder_sheet(ctx: &MainWindowContext, vfs_id: VfsId) -> Result<bool, Error> {
+    let descriptor = ctx.vfs_info()?.descriptor(vfs_id);
+    Ok(descriptor.is_some_and(|d| !d.property_tabs().is_empty() && d.can_stat_directories()))
 }
 
 /// The tabs of an open dialog's sheet.

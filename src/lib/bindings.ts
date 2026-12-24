@@ -2058,6 +2058,8 @@ export type ModalDataKind = { type: "create_directory"; data: {
 	is_dir: boolean,
 	/**  Single-selection only. */
 	symlink: Symlink | null,
+	/**  Single-selection only. */
+	special: SpecialFile | null,
 	/**  Whether the VFS supports metadata changes (chmod/chown) */
 	can_set_metadata: boolean,
 	/**  Bits that are ON in all selected files */
@@ -2862,16 +2864,16 @@ export type RowActions = {
 	browse_into: boolean,
 };
 
-export type RowValue = ({ text: string }) & { binary?: never; size?: never; time?: never } | 
+export type RowValue = ({ text: string }) & { binary?: never; count?: never; size?: never; time?: never } | 
 /**  Milliseconds since the Unix epoch. */
-({ time: number }) & { binary?: never; size?: never; text?: never } | 
+({ time: number }) & { binary?: never; count?: never; size?: never; text?: never } | 
 /**  In bytes. */
-({ size: number }) & { binary?: never; text?: never; time?: never } | 
+({ size: number }) & { binary?: never; count?: never; text?: never; time?: never } | ({ count: number }) & { binary?: never; size?: never; text?: never; time?: never } | 
 /**  What has no better reading: how it starts, and its whole size. */
 ({ binary: {
 	head: number[],
 	size: number,
-} }) & { size?: never; text?: never; time?: never };
+} }) & { count?: never; size?: never; text?: never; time?: never };
 
 export type Rule = {
 	find: string,
@@ -3061,6 +3063,8 @@ export type Sorting = {
 };
 
 export type SortingKey = "name" | "extension" | "size" | "user" | "mode" | "group" | "attributes" | "modified" | "accessed" | "created";
+
+export type SpecialFile = "fifo" | "socket" | "char_device" | "block_device";
 
 export type SshHostEntry = {
 	host: string,

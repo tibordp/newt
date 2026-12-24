@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use newt_common::path::{PathBuf, VfsId};
 use newt_engine::vfs::PropertySheet;
+use newt_engine::vfs::properties::{PropertyGroup, VOLUME_FIELD};
 
 use super::{MainWindowContext, ModalData, ModalDataKind};
 use crate::common::Error;
@@ -52,12 +53,36 @@ impl SheetFetch {
         vfs_id: VfsId,
         paths: Vec<PathBuf>,
     ) -> Result<Self, Error> {
+        Self::start_with(ctx, vfs_id, paths, |_| true)
+    }
+
+    /// As `start`, of a volume by its root: without what the sheet says
+    /// about the folder there.
+    pub fn start_volume(
+        ctx: &MainWindowContext,
+        vfs_id: VfsId,
+        root: PathBuf,
+    ) -> Result<Self, Error> {
+        Self::start_with(ctx, vfs_id, vec![root], |group| {
+            group.fields.iter().any(|field| field.key == VOLUME_FIELD)
+        })
+    }
+
+    fn start_with(
+        ctx: &MainWindowContext,
+        vfs_id: VfsId,
+        paths: Vec<PathBuf>,
+        keep: fn(&PropertyGroup) -> bool,
+    ) -> Result<Self, Error> {
         let fs = ctx.fs()?;
         let id = NEXT_FETCH.fetch_add(1, Ordering::Relaxed);
         let ctx = ctx.clone();
         let task = tauri::async_runtime::spawn(async move {
             let state = match fs.fold_property_sheets(vfs_id, paths).await {
-                Ok(sheet) => PropertySheetState::Loaded { sheet },
+                Ok(mut sheet) => {
+                    sheet.groups.retain(keep);
+                    PropertySheetState::Loaded { sheet }
+                }
                 Err(e) => PropertySheetState::Failed {
                     error: e.to_string(),
                 },

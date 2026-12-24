@@ -105,7 +105,6 @@ Release engineering:
 Correctness and UX:
 
 - Huge directories: sync commands do O(n) work on the main thread shared by all windows, and a streaming listing is re-cloned and re-sorted every 100 ms under the view-state lock.
-- Properties: Linux file flags and capabilities, macOS kind, date added and Finder comment, Windows owner SID, hard-link paths and short name, and volume details aren't shown. Design: `design_docs/DESIGN_PROPERTIES_DIALOG.md`, phase 6.
 - Bidi formatting characters show as U+FFFD in the file list, the path bar, Delete, Copy/Move, Properties and operation prompts, but not yet in the window title (set from Rust), Rename, Quick View, the viewer and editor, or palettes.
 
 

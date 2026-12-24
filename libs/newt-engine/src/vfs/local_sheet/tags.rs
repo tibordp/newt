@@ -1,15 +1,14 @@
 //! Finder tags.
 
-use std::ffi::CString;
 use std::fs::Metadata;
-use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
-use std::ptr::NonNull;
 
 use newt_common::Error;
-use objc2_foundation::{NSArray, NSString, NSURL, NSURLTagNamesKey};
+use objc2::rc::autoreleasepool;
+use objc2_foundation::{NSArray, NSString, NSURLTagNamesKey};
 
 use super::RowChange;
+use super::url::Url;
 use crate::vfs::properties::{PropertyFieldValue, PropertyTag, TagColor};
 
 /// Holds a property list of strings, each a tag's name and, after a line
@@ -94,7 +93,7 @@ pub(super) fn apply(path: &Path, change: &RowChange) -> Result<(), Error> {
     // Foundation keeps Finder's older color label in step, which goes on
     // showing otherwise, but drops the colors of tags that aren't Finder's
     // own. So the attribute is written once more, with them.
-    set_names(path, &tags)?;
+    autoreleasepool(|_| set_names(path, &tags))?;
     if tags.iter().any(|tag| tag.color != 0) {
         let entries: Vec<_> = tags
             .iter()
@@ -108,20 +107,16 @@ pub(super) fn apply(path: &Path, change: &RowChange) -> Result<(), Error> {
 }
 
 fn set_names(path: &Path, tags: &[Tag]) -> Result<(), Error> {
-    let raw = CString::new(path.as_os_str().as_bytes())
-        .map_err(|_| Error::custom("path contains a NUL byte"))?;
-    let raw = NonNull::new(raw.as_ptr().cast_mut()).expect("a CString is never null");
+    let url = Url::new(path).ok_or_else(|| Error::custom("path contains a NUL byte"))?;
     let names: Vec<_> = tags
         .iter()
         .map(|tag| NSString::from_str(&tag.name))
         .collect();
     let names = NSArray::from_retained_slice(&names);
-    // SAFETY: `raw` is a NUL-terminated path that outlives the call, and an
-    // array of strings is what the key takes.
+    // SAFETY: an array of strings is what the key takes.
     unsafe {
-        let url =
-            NSURL::fileURLWithFileSystemRepresentation_isDirectory_relativeToURL(raw, false, None);
-        url.setResourceValue_forKey_error(Some(&names), NSURLTagNamesKey)
+        url.0
+            .setResourceValue_forKey_error(Some(&names), NSURLTagNamesKey)
     }
     .map_err(|e| Error::custom(e.localizedDescription().to_string()))
 }

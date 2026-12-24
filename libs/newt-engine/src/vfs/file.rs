@@ -51,10 +51,28 @@ impl Mode {
     /// A FIFO, socket or device: reading one can block forever, or never
     /// end (`/dev/zero`).
     pub fn is_special(&self) -> bool {
-        const S_IFMT: u32 = 0o170000;
-        const SPECIAL: [u32; 4] = [0o010000, 0o020000, 0o060000, 0o140000];
-        SPECIAL.contains(&(self.0 & S_IFMT))
+        self.special().is_some()
     }
+
+    pub fn special(&self) -> Option<SpecialFile> {
+        const S_IFMT: u32 = 0o170000;
+        match self.0 & S_IFMT {
+            0o010000 => Some(SpecialFile::Fifo),
+            0o020000 => Some(SpecialFile::CharDevice),
+            0o060000 => Some(SpecialFile::BlockDevice),
+            0o140000 => Some(SpecialFile::Socket),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum SpecialFile {
+    Fifo,
+    Socket,
+    CharDevice,
+    BlockDevice,
 }
 
 /// What a symbolic link points at.

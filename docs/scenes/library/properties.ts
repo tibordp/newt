@@ -47,6 +47,7 @@ const scene: Scene = {
         device_id: 2_049,
         is_dir: false,
         symlink: null,
+        special: null,
         can_set_metadata: true,
         mode_set: 0o640,
         mode_clear: 0o7137,

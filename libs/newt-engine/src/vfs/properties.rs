@@ -22,6 +22,10 @@ use super::{UserGroup, Vfs, VfsMetadata};
 // Sheet
 // ---------------------------------------------------------------------------
 
+/// The field, in a group without a tab, that says more about the volume a
+/// path is the root of.
+pub const VOLUME_FIELD: &str = "volume";
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
 pub struct PropertySheet {
     pub groups: Vec<PropertyGroup>,
@@ -116,6 +120,7 @@ pub enum RowValue {
     Time(i64),
     /// In bytes.
     Size(u64),
+    Count(u64),
     /// What has no better reading: how it starts, and its whole size.
     Binary {
         head: Vec<u8>,

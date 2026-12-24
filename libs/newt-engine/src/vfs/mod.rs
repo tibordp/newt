@@ -34,7 +34,7 @@ pub use archive::{
 pub use background_job::{BackgroundJob, ConsumerGuard, JobHandle, JobStatus, RestartPolicy};
 pub use change_notifier::VfsChangeNotifier;
 pub use disc::DiscVfs;
-pub use file::{File, FileChunk, FileList, FsStats, Mode, Symlink, ToUnix, UserGroup};
+pub use file::{File, FileChunk, FileList, FsStats, Mode, SpecialFile, Symlink, ToUnix, UserGroup};
 pub use local::LocalVfs;
 pub use mount::{
     MountContext, MountRequest, MountResponse, MountedFile, MountedVfsInfo, SNIFF_LEN, SftpAskpass,

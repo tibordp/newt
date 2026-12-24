@@ -277,6 +277,92 @@ mod os {
     }
 }
 
+/// `linux/capability.h`, by number.
+#[cfg(any(target_os = "linux", test))]
+const CAPABILITIES: [&str; 41] = [
+    "chown",
+    "dac_override",
+    "dac_read_search",
+    "fowner",
+    "fsetid",
+    "kill",
+    "setgid",
+    "setuid",
+    "setpcap",
+    "linux_immutable",
+    "net_bind_service",
+    "net_broadcast",
+    "net_admin",
+    "net_raw",
+    "ipc_lock",
+    "ipc_owner",
+    "sys_module",
+    "sys_rawio",
+    "sys_chroot",
+    "sys_ptrace",
+    "sys_pacct",
+    "sys_admin",
+    "sys_boot",
+    "sys_nice",
+    "sys_resource",
+    "sys_time",
+    "sys_tty_config",
+    "mknod",
+    "lease",
+    "audit_write",
+    "audit_control",
+    "setfcap",
+    "mac_override",
+    "mac_admin",
+    "syslog",
+    "wake_alarm",
+    "block_suspend",
+    "audit_read",
+    "perfmon",
+    "bpf",
+    "checkpoint_restore",
+];
+
+/// A `security.capability` attribute as `getcap` has it:
+/// `cap_net_admin,cap_net_raw=ep`.
+#[cfg(any(target_os = "linux", test))]
+fn capabilities(value: &[u8]) -> Option<String> {
+    const EFFECTIVE: u32 = 1;
+
+    let (words, _) = value.as_chunks::<4>();
+    let words: Vec<_> = words.iter().map(|w| u32::from_le_bytes(*w)).collect();
+    // The revision is in the first word's top byte: 2, or 3 with the root
+    // of a user namespace at the end.
+    let [magic, p_low, i_low, p_high, i_high, root @ ..] = words.as_slice() else {
+        return None;
+    };
+    let permitted = u64::from(*p_high) << 32 | u64::from(*p_low);
+    let inheritable = u64::from(*i_high) << 32 | u64::from(*i_low);
+    let effective = if magic & EFFECTIVE != 0 { "e" } else { "" };
+
+    let mut out = Vec::new();
+    for (set, how) in [
+        (permitted & inheritable, "ip"),
+        (permitted & !inheritable, "p"),
+        (inheritable & !permitted, "i"),
+    ] {
+        let names: Vec<_> = (0..64)
+            .filter(|bit| set & (1 << bit) != 0)
+            .map(|bit| match CAPABILITIES.get(bit) {
+                Some(name) => format!("cap_{name}"),
+                None => bit.to_string(),
+            })
+            .collect();
+        if !names.is_empty() {
+            out.push(format!("{}={effective}{how}", names.join(",")));
+        }
+    }
+    if let Some(root) = root.first().filter(|root| **root != 0) {
+        out.push(format!("[rootid={root}]"));
+    }
+    Some(out.join(" "))
+}
+
 #[cfg(target_os = "linux")]
 mod os {
     use super::RowValue;
@@ -294,14 +380,18 @@ mod os {
 
     /// A readable label and value for what is known.
     pub(super) fn decode(name: &[u8], value: &[u8]) -> Option<(Option<String>, RowValue)> {
-        if name != b"security.selinux" {
-            return None;
+        match name {
+            b"security.selinux" => {
+                let context = std::str::from_utf8(value).ok()?;
+                let context = context.trim_end_matches('\0').to_string();
+                Some((Some("SELinux label".to_string()), context.into()))
+            }
+            b"security.capability" => {
+                let capabilities = super::capabilities(value)?;
+                Some((Some("Capabilities".to_string()), capabilities.into()))
+            }
+            _ => None,
         }
-        let context = std::str::from_utf8(value).ok()?;
-        Some((
-            Some("SELinux label".to_string()),
-            context.trim_end_matches('\0').to_string().into(),
-        ))
     }
 }
 
@@ -330,6 +420,23 @@ mod tests {
     fn only_a_line_of_text_shows_as_text() {
         assert_eq!(text("na\u{ef}ve".as_bytes()), Some("na\u{ef}ve"));
         assert_eq!(text(b"two\nlines"), None);
+    }
+
+    #[test]
+    fn capabilities_read_as_getcap_has_them() {
+        let read = |words: &[u32]| {
+            let value: Vec<_> = words.iter().flat_map(|w| w.to_le_bytes()).collect();
+            capabilities(&value)
+        };
+        assert_eq!(
+            read(&[0x0200_0001, 0x3000, 0, 0, 0]).as_deref(),
+            Some("cap_net_admin,cap_net_raw=ep")
+        );
+        assert_eq!(
+            read(&[0x0300_0000, 1, 0, 0, 1 << 7, 1000]).as_deref(),
+            Some("cap_chown=p cap_bpf=i [rootid=1000]")
+        );
+        assert_eq!(read(&[0x0200_0001]), None);
     }
 
     #[cfg(target_os = "macos")]

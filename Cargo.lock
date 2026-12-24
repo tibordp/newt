@@ -4041,6 +4041,7 @@ dependencies = [
  "nix 0.31.4",
  "notify",
  "nucleo-matcher",
+ "objc2",
  "objc2-core-foundation",
  "objc2-core-services",
  "objc2-foundation",

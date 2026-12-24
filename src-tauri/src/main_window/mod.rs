@@ -661,6 +661,8 @@ pub enum ModalDataKind {
         is_dir: bool,
         /// Single-selection only.
         symlink: Option<newt_engine::vfs::Symlink>,
+        /// Single-selection only.
+        special: Option<newt_engine::vfs::SpecialFile>,
         /// Whether the VFS supports metadata changes (chmod/chown)
         can_set_metadata: bool,
         /// Bits that are ON in all selected files

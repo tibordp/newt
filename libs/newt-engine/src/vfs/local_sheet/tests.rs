@@ -40,7 +40,6 @@ impl Fixture {
     }
 
     /// The rows as `label=value`.
-    #[cfg(any(target_os = "macos", windows))]
     async fn shown(&self, key: &str) -> Vec<String> {
         let rows = self.rows(key).await.into_iter();
         rows.map(|r| match r.value.unwrap() {
@@ -127,9 +126,151 @@ async fn extended_attributes_are_set_and_removed() {
     );
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn a_device_shows_its_numbers() {
+    let mut file = Fixture::new();
+    file.path = PathBuf::from_native("/dev/null".as_ref());
+    let shown = file.shown("local.facts").await;
+    let numbers = shown.iter().find(|r| r.starts_with("Device numbers="));
+    #[cfg(target_os = "linux")]
+    assert_eq!(numbers.unwrap(), "Device numbers=1, 3");
+    #[cfg(not(target_os = "linux"))]
+    assert!(numbers.is_some());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_volume_is_described_at_its_root_only() {
+    let mut file = Fixture::new();
+    file.path = PathBuf::from_native(file.dir.path());
+    let sheet = LocalVfs::new()
+        .get_property_sheet(&file.path)
+        .await
+        .unwrap();
+    assert!(!sheet.groups.iter().any(|g| g.label == "Volume"));
+    file.path = PathBuf::root();
+    let shown = file.shown(crate::vfs::properties::VOLUME_FIELD).await;
+    assert!(!shown.is_empty());
+}
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::*;
+
+    async fn flag(file: &Fixture, key: &str) -> Option<(bool, bool)> {
+        let sheet = LocalVfs::new().get_property_sheet(&file.path).await;
+        let mut fields = sheet.unwrap().groups.into_iter().flat_map(|g| g.fields);
+        let field = fields.find(|f| f.key == key)?;
+        match field.value {
+            PropertyFieldValue::Flag { value } => Some((value.unwrap(), field.editable)),
+            _ => panic!("not a flag"),
+        }
+    }
+
+    fn set(key: &str, value: bool) -> PropertyChange {
+        PropertyChange {
+            sheet: PropertyPatch {
+                ops: vec![PropertyPatchOp {
+                    key: key.to_string(),
+                    op: PropertyValuePatch::SetFlag { value },
+                }],
+            },
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn a_flag_is_set_and_cleared() {
+        let file = Fixture::new();
+        // A filesystem without them.
+        if flag(&file, "linux.no_dump").await.is_none() {
+            return;
+        }
+        file.apply(set("linux.no_dump", true)).await.unwrap();
+        assert_eq!(flag(&file, "linux.no_dump").await, Some((true, true)));
+        assert_eq!(flag(&file, "linux.no_atime").await, Some((false, true)));
+        file.apply(set("linux.no_dump", false)).await.unwrap();
+        assert_eq!(flag(&file, "linux.no_dump").await, Some((false, true)));
+    }
+
+    #[tokio::test]
+    async fn an_immutable_file_is_unlocked_and_changed() {
+        let file = Fixture::new();
+        // Takes `CAP_LINUX_IMMUTABLE`.
+        if !flag(&file, "linux.immutable").await.is_some_and(|f| f.1) {
+            return;
+        }
+        file.apply(set("linux.immutable", true)).await.unwrap();
+        let change = PropertyChange {
+            mode_set: 0o100,
+            ..Default::default()
+        };
+        file.apply(change.clone()).await.unwrap_err();
+        let unlock = PropertyChange {
+            sheet: set("linux.immutable", false).sheet,
+            ..change
+        };
+        file.apply(unlock).await.unwrap();
+        assert_eq!(flag(&file, "linux.immutable").await, Some((false, true)));
+    }
+
+    #[tokio::test]
+    async fn a_link_has_no_flags() {
+        let file = Fixture::new();
+        let link = Fixture {
+            path: PathBuf::from_native(&file.dir.path().join("link")),
+            dir: tempfile::tempdir().unwrap(),
+        };
+        std::os::unix::fs::symlink(file.path.to_native(), link.path.to_native()).unwrap();
+        assert_eq!(flag(&link, "linux.no_dump").await, None);
+        link.apply(set("linux.no_dump", true)).await.unwrap();
+    }
+}
+
 #[cfg(target_os = "macos")]
 mod macos {
     use super::*;
+
+    #[tokio::test]
+    async fn a_files_kind_and_when_it_was_added_are_known() {
+        let mut file = Fixture::new();
+        let native = file.dir.path().join("a.txt");
+        std::fs::write(&native, b"x").unwrap();
+        file.path = PathBuf::from_native(&native);
+        let rows = file.rows("local.facts").await;
+        let labels: Vec<_> = rows.iter().map(|r| r.label.as_str()).collect();
+        assert_eq!(labels, ["Kind", "Date added"]);
+        let Some(RowValue::Time(added)) = rows[1].value else {
+            panic!("not a time");
+        };
+        let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as i64;
+        let age = now - added;
+        assert!((-1000..60_000).contains(&age), "{age}");
+    }
+
+    #[tokio::test]
+    async fn an_extension_is_hidden_as_finder_does() {
+        let file = Fixture::new();
+        let native = file.path.to_native();
+        let hide = |value| PropertyChange {
+            sheet: PropertyPatch {
+                ops: vec![PropertyPatchOp {
+                    key: "macos.hide_extension".to_string(),
+                    op: PropertyValuePatch::SetFlag { value },
+                }],
+            },
+            ..Default::default()
+        };
+        file.apply(hide(true)).await.unwrap();
+        assert!(
+            file.shown(XATTRS)
+                .await
+                .contains(&"Finder info=Extension hidden".to_string())
+        );
+        file.apply(hide(false)).await.unwrap();
+        assert_eq!(xattr::get(&native, "com.apple.FinderInfo").unwrap(), None);
+    }
 
     fn labels(file: &Fixture) -> Option<u8> {
         let info = xattr::get(file.path.to_native(), "com.apple.FinderInfo").unwrap();

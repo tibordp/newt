@@ -239,6 +239,12 @@ export function SheetProblem({ state }: { state: PropertySheetState }) {
 const isShown = ({ value }: PropertyField) =>
   !value.list || value.list.rows.length > 0 || value.list.add !== null;
 
+/// What the sheet says about the volume the path is the root of.
+export const volumeRows = (edits: SheetEdits): PropertyRow[] =>
+  edits.groups
+    .flatMap((group) => group.fields)
+    .find((field) => field.key === "volume")?.value.list?.rows ?? [];
+
 /// What the sheet has for `tab`.
 export function PropertySheetTab({
   tab,
@@ -632,7 +638,7 @@ function FieldEditor({
   );
 }
 
-function RowValueText({ value }: { value: RowValue }) {
+export function RowValueText({ value }: { value: RowValue }) {
   const { date_format, time_format } =
     usePreferences()?.settings?.appearance ?? {};
   const locale = useLocale();
@@ -640,6 +646,7 @@ function RowValueText({ value }: { value: RowValue }) {
   if (value.text !== undefined) return visibleName(value.text);
   if (value.time !== undefined)
     return formatDateTime(value.time, date_format, time_format, locale);
+  if (value.count !== undefined) return value.count.toLocaleString(locale);
   if (value.size !== undefined) return formatBytes(value.size, units, locale);
   const { head, size } = value.binary;
   return (
