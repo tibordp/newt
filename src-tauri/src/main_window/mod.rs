@@ -727,10 +727,9 @@ pub enum ModalDataKind {
         /// actually separates — on a Unix filesystem it is a legal
         /// filename character and a directory may be called `\`.
         name_separators: String,
-        /// The operation defaults with the sticky toggles laid over them.
+        /// `stock` with the sticky toggles laid over it.
         defaults: newt_engine::operation::CopyOptions,
-        /// The same with nothing remembered: what the toggles are until
-        /// changed.
+        /// What the toggles are until changed (`VfsInfo::stock_copy_options`).
         stock: newt_engine::operation::CopyOptions,
     },
     CreateArchive {

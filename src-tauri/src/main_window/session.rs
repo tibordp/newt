@@ -4,7 +4,7 @@ use newt_engine::enrich::{
     EnricherClient, Enrichers, du::DuEnricher, git::GitEnricher, package::PackageEnricher,
 };
 use newt_engine::filesystem::Filesystem;
-use newt_engine::operation::{OperationContext, OperationProgress, OperationsClient};
+use newt_engine::operation::{CopyOptions, OperationContext, OperationProgress, OperationsClient};
 use newt_engine::shell::{LocalShellService, ShellRemote, ShellService};
 use newt_engine::terminal::TerminalClient;
 use newt_engine::vfs::FileList;
@@ -15,7 +15,7 @@ use newt_engine::vfs::{
 };
 use newt_rpc::Communicator;
 use parking_lot::RwLock;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -335,6 +335,22 @@ pub trait VfsInfo: Send + Sync {
     /// Returns the VFS ID of a filesystem that is local to the host machine
     /// (the machine running the Tauri process), or `None` if no such VFS is mounted.
     fn host_local_vfs_id(&self) -> Option<VfsId>;
+
+    /// How `sources` are copied until something else is chosen: with the
+    /// attributes that the filesystems they are on keep. The Copy dialog
+    /// starts from it; paste and drops, which have no dialog, use it as is.
+    fn stock_copy_options(&self, sources: &[VfsPath]) -> CopyOptions {
+        let vfs_ids: HashSet<VfsId> = sources.iter().map(|source| source.vfs_id).collect();
+        let from: Vec<_> = vfs_ids
+            .into_iter()
+            .filter_map(|vfs_id| self.descriptor(vfs_id))
+            .collect();
+        CopyOptions {
+            preserve_xattrs: from.iter().any(|d| d.copies_xattrs()),
+            preserve_streams: from.iter().any(|d| d.copies_streams()),
+            ..Default::default()
+        }
+    }
 
     /// Resolve a `VfsPath` to a directory on the terminal's filesystem
     /// (`VfsId::ROOT` — the local FS in local mode, the agent's FS in

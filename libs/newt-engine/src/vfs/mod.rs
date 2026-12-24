@@ -331,6 +331,17 @@ pub trait VfsDescriptor: EncodeDescriptor + Send + Sync + std::fmt::Debug {
         None
     }
 
+    // --- Copy defaults ---
+    /// Whether a copy of a file from here takes its extended attributes
+    /// along unless told otherwise.
+    fn copies_xattrs(&self) -> bool {
+        false
+    }
+    /// Likewise for its alternate streams.
+    fn copies_streams(&self) -> bool {
+        false
+    }
+
     // --- Display ---
     /// How a path typed here splits into names, and which names are valid.
     /// Everything but a machine's own filesystem is `/`-separated,

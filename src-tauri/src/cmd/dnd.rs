@@ -4,7 +4,6 @@ use newt_engine::operation::{OperationId, OperationRequest};
 use crate::common::{Error, RawArgs};
 use crate::main_window::pane::{PARENT_KEY, Pane};
 use crate::main_window::{DndData, MainWindowContext, MainWindowState, PaneHandle};
-use crate::runtime_state::CopyMoveDefaults;
 
 /// Where a drop on `pane` lands: its directory, the folder row it hit, or —
 /// for the `..` row — wherever `..` would navigate, out of an archive
@@ -108,19 +107,20 @@ pub async fn execute_dnd(
         ))
     })?;
 
+    let options = ctx.vfs_info()?.stock_copy_options(&sources);
     let request = if is_move {
         OperationRequest::Move {
             rename_to: None,
             sources,
             destination,
-            options: CopyMoveDefaults::stock(),
+            options,
         }
     } else {
         OperationRequest::Copy {
             rename_to: None,
             sources,
             destination,
-            options: CopyMoveDefaults::stock(),
+            options,
         }
     };
 
@@ -280,11 +280,12 @@ pub async fn external_drop(
         if destination == source_path {
             return Ok(None);
         }
+        let options = ctx.vfs_info()?.stock_copy_options(&sources);
         let request = OperationRequest::Copy {
             rename_to: None,
             sources,
             destination,
-            options: CopyMoveDefaults::stock(),
+            options,
         };
         return super::operations::start_operation(ctx, request)
             .await
@@ -314,11 +315,12 @@ pub async fn external_drop(
         .ok_or_else(|| Error::Custom("pane not found".into()))?;
     let destination = drop_destination(&dest_pane, subdirectory.as_deref());
 
+    let options = vfs_info.stock_copy_options(&sources);
     let request = OperationRequest::Copy {
         rename_to: None,
         sources,
         destination,
-        options: CopyMoveDefaults::stock(),
+        options,
     };
 
     super::operations::start_operation(ctx, request)

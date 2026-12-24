@@ -494,6 +494,7 @@ mod tests {
                 style: PathStyle::Windows,
                 streams: NamedStreams::Ntfs,
                 sets_created: true,
+                copies_xattrs: true,
             },
             reach: Reach::Local,
         };

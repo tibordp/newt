@@ -3016,7 +3016,7 @@ fn compile_select_pattern(pattern: &str) -> Option<NameMatcher> {
 #[cfg(test)]
 mod tests {
     use newt_engine::vfs::{
-        NativeFsDescriptor, OriginDisplay, TarArchiveVfsDescriptor, VfsDescriptor,
+        NamedStreams, NativeFsDescriptor, OriginDisplay, TarArchiveVfsDescriptor, VfsDescriptor,
     };
 
     use super::*;
@@ -3083,6 +3083,31 @@ mod tests {
             .iter()
             .map(|(label, id, path)| (label.to_string(), *id, path.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn a_copy_keeps_what_the_filesystem_it_reads_from_keeps() {
+        let mut mounts = Mounts(Vec::new());
+        for (id, streams, copies_xattrs) in [
+            (0, NamedStreams::None, false),
+            (1, NamedStreams::ResourceFork, true),
+            (2, NamedStreams::Ntfs, false),
+        ] {
+            let mut descriptor = NativeFsDescriptor::this_machine();
+            descriptor.fs.streams = streams;
+            descriptor.fs.copies_xattrs = copies_xattrs;
+            mounts.0.push((VfsId(id), Arc::new(descriptor), None));
+        }
+        mounts.mount_archive(3, at(1, "/a.tar"));
+        let kept = |sources: &[VfsPath]| {
+            let options = mounts.stock_copy_options(sources);
+            (options.preserve_xattrs, options.preserve_streams)
+        };
+        assert_eq!(kept(&[at(0, "/f")]), (false, false));
+        assert_eq!(kept(&[at(1, "/f")]), (true, true));
+        assert_eq!(kept(&[at(2, "/f")]), (false, true));
+        assert_eq!(kept(&[at(3, "/f")]), (false, false));
+        assert_eq!(kept(&[at(0, "/f"), at(1, "/f")]), (true, true));
     }
 
     #[test]

@@ -9,7 +9,6 @@ use newt_engine::operation::OperationRequest;
 use crate::clipboard::Stamp;
 use crate::common::Error;
 use crate::main_window::{ClipboardRecord, MainWindowContext, PaneHandle};
-use crate::runtime_state::CopyMoveDefaults;
 
 #[tauri::command]
 #[specta::specta]
@@ -179,19 +178,20 @@ async fn paste_files(
         }
         return Ok(());
     }
+    let options = ctx.vfs_info()?.stock_copy_options(&sources);
     let request = if is_move {
         OperationRequest::Move {
             rename_to: None,
             sources,
             destination,
-            options: CopyMoveDefaults::stock(),
+            options,
         }
     } else {
         OperationRequest::Copy {
             rename_to: None,
             sources,
             destination,
-            options: CopyMoveDefaults::stock(),
+            options,
         }
     };
     let after = ctx.clone();

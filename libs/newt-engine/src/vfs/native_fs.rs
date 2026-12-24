@@ -24,6 +24,11 @@ pub struct NativeFs {
     pub streams: NamedStreams,
     /// Whether a file's created time can be set; Linux only reports it.
     pub sets_created: bool,
+    /// Whether the machine's own copy keeps extended attributes. On macOS
+    /// they are Finder tags, quarantine, signatures of scripts. Linux's `cp`
+    /// keeps them only when asked, and there they are mostly security labels
+    /// not to copy blindly; Windows has no user extended attributes to read.
+    pub copies_xattrs: bool,
 }
 
 impl NativeFs {
@@ -33,6 +38,7 @@ impl NativeFs {
             style: PathStyle::host(),
             streams: NamedStreams::host(),
             sets_created: cfg!(any(target_os = "macos", windows)),
+            copies_xattrs: cfg!(target_os = "macos"),
         }
     }
 }
@@ -177,6 +183,17 @@ impl VfsDescriptor for NativeFsDescriptor {
     }
     fn can_hard_link(&self) -> bool {
         true
+    }
+
+    fn copies_xattrs(&self) -> bool {
+        self.fs.copies_xattrs
+    }
+
+    /// Where files have streams, the machine's own copy keeps them (Finder
+    /// and `cp` on macOS, Explorer on Windows): a resource fork, or the Mark
+    /// of the Web, which Windows keeps in a stream.
+    fn copies_streams(&self) -> bool {
+        self.fs.streams != NamedStreams::None
     }
 
     fn path_style(&self) -> PathStyle {

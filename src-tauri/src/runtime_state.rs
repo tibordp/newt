@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use log::warn;
+use newt_engine::operation::CopyOptions;
 use parking_lot::RwLock;
 use serde::{Deserialize, Serialize};
 use tauri::Emitter;
@@ -102,29 +103,10 @@ pub struct CopyMoveDefaults {
     pub preserve_object_access: Option<bool>,
 }
 
-/// Whether the platform's own copy keeps streams (Finder and `cp` on
-/// macOS, Explorer on Windows) — so that a copy doesn't lose a resource
-/// fork or the Mark of the Web, which Windows keeps in a stream.
-const PLATFORM_KEEPS_STREAMS: bool = cfg!(any(target_os = "macos", windows));
-
-/// Whether the platform's own copy keeps extended attributes: Finder tags,
-/// quarantine, signatures of scripts. Linux's `cp` keeps them only when
-/// asked, and there they are mostly security labels not to copy blindly;
-/// Windows has no user extended attributes to read.
-const PLATFORM_KEEPS_XATTRS: bool = cfg!(target_os = "macos");
-
 impl CopyMoveDefaults {
-    /// What the Copy dialog shows before anything is remembered: the
-    /// operation's defaults with the platform's own choice of attributes.
-    /// Paste and drops, which have no dialog, copy with these.
-    pub fn stock() -> newt_engine::operation::CopyOptions {
-        Self::default().seed()
-    }
-
-    /// The remembered toggles laid over the operation's own defaults.
-    pub fn seed(&self) -> newt_engine::operation::CopyOptions {
-        let base = newt_engine::operation::CopyOptions::default();
-        newt_engine::operation::CopyOptions {
+    /// The remembered toggles laid over `base`, what they are otherwise.
+    pub fn over(&self, base: CopyOptions) -> CopyOptions {
+        CopyOptions {
             preserve_timestamps: self.preserve_timestamps.unwrap_or(base.preserve_timestamps),
             preserve_permissions: self
                 .preserve_permissions
@@ -132,9 +114,9 @@ impl CopyMoveDefaults {
             ownership_by_name: self.ownership_by_name.unwrap_or(base.ownership_by_name),
             preserve_owner: self.preserve_owner.unwrap_or(base.preserve_owner),
             preserve_group: self.preserve_group.unwrap_or(base.preserve_group),
-            preserve_xattrs: self.preserve_xattrs.unwrap_or(PLATFORM_KEEPS_XATTRS),
+            preserve_xattrs: self.preserve_xattrs.unwrap_or(base.preserve_xattrs),
             preserve_acl: self.preserve_acl.unwrap_or(base.preserve_acl),
-            preserve_streams: self.preserve_streams.unwrap_or(PLATFORM_KEEPS_STREAMS),
+            preserve_streams: self.preserve_streams.unwrap_or(base.preserve_streams),
             preserve_hard_links: self.preserve_hard_links.unwrap_or(base.preserve_hard_links),
             preserve_sparse: self.preserve_sparse.unwrap_or(base.preserve_sparse),
             preserve_object_metadata: self

@@ -2085,12 +2085,9 @@ export type ModalDataKind = { type: "create_directory"; data: {
 	 *  filename character and a directory may be called `\`.
 	 */
 	name_separators: string,
-	/**  The operation defaults with the sticky toggles laid over them. */
+	/**  `stock` with the sticky toggles laid over it. */
 	defaults: CopyOptions,
-	/**
-	 *  The same with nothing remembered: what the toggles are until
-	 *  changed.
-	 */
+	/**  What the toggles are until changed (`VfsInfo::stock_copy_options`). */
 	stock: CopyOptions,
 } } | { type: "create_archive"; data: {
 	sources: VfsPath[],

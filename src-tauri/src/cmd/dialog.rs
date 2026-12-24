@@ -551,6 +551,7 @@ pub async fn dialog(
                             .and_then(|vi| vi.descriptor(path.vfs_id))
                             .is_some_and(|d| d.type_name() == "s3")
                     };
+                    let stock = ctx.vfs_info()?.stock_copy_options(&sources);
                     ModalDataKind::CopyMove {
                         object_destination: is_object(&destination),
                         object_source: sources.iter().any(is_object),
@@ -567,8 +568,8 @@ pub async fn dialog(
                         destination,
                         display_destination,
                         summary,
-                        defaults: rt_state.copy_move.seed(),
-                        stock: crate::runtime_state::CopyMoveDefaults::stock(),
+                        defaults: rt_state.copy_move.over(stock.clone()),
+                        stock,
                     }
                 }
                 DialogKind::CreateArchive => {

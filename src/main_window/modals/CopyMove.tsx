@@ -1,7 +1,6 @@
 import { useId, useState } from "react";
 import {
   commands,
-  type CopyMoveDefaults,
   type CopyOptions,
   type FolderConflict,
   type IssueAction,
@@ -24,62 +23,11 @@ import {
   fieldHintId,
   editableNameEnd,
 } from "./primitives";
+import { advancedToggleRemembered, changedToggles } from "./copyMoveToggles";
 import styles from "./CopyMove.module.scss";
 import { visibleName } from "../../lib/bidi";
 
 type CopyMoveProps = CommonDialogProps & ModalDataOf<"copy_move">;
-
-// Which toggles the runtime state remembers is decided by the Rust
-// `CopyMoveDefaults` struct; the explicit object keeps this in step with it.
-function stickyOf(options: CopyOptions): CopyMoveDefaults {
-  return {
-    preserve_timestamps: options.preserve_timestamps,
-    preserve_permissions: options.preserve_permissions,
-    ownership_by_name: options.ownership_by_name,
-    preserve_owner: options.preserve_owner,
-    preserve_group: options.preserve_group,
-    preserve_xattrs: options.preserve_xattrs,
-    preserve_acl: options.preserve_acl,
-    preserve_streams: options.preserve_streams,
-    preserve_hard_links: options.preserve_hard_links,
-    preserve_sparse: options.preserve_sparse,
-    preserve_object_metadata: options.preserve_object_metadata,
-    preserve_object_tags: options.preserve_object_tags,
-    preserve_object_access: options.preserve_object_access,
-  };
-}
-
-/** What to remember: the toggles that differ from what they are until
- *  changed. One left at its default is not remembered, so it follows the
- *  default if that changes (as it does by platform). */
-function rememberedOf(
-  options: CopyOptions,
-  stock: CopyOptions,
-): CopyMoveDefaults {
-  const chosen = stickyOf(options);
-  const untouched = stickyOf(stock);
-  return Object.fromEntries(
-    (Object.keys(chosen) as (keyof CopyMoveDefaults)[]).map((key) => [
-      key,
-      chosen[key] === untouched[key] ? null : chosen[key],
-    ]),
-  ) as CopyMoveDefaults;
-}
-
-/** Whether a remembered toggle that lives behind the fold differs from
- *  what it is until changed. */
-function advancedStickyChanged(
-  defaults: CopyOptions,
-  stock: CopyOptions,
-): boolean {
-  const sticky = stickyOf(defaults);
-  const untouched = stickyOf(stock);
-  return (Object.keys(sticky) as (keyof CopyMoveDefaults)[])
-    .filter(
-      (key) => key !== "preserve_timestamps" && key !== "preserve_permissions",
-    )
-    .some((key) => sticky[key] !== untouched[key]);
-}
 
 export default function CopyMove({
   kind,
@@ -112,7 +60,7 @@ export default function CopyMove({
   }
   // A remembered advanced toggle must not hide behind the fold.
   const [advancedOpen, setAdvancedOpen] = useState(
-    advancedStickyChanged(defaults, stock),
+    advancedToggleRemembered(defaults, stock),
   );
   const [name, setName] = useState(default_name ?? "");
   const nameId = useId();
@@ -141,9 +89,9 @@ export default function CopyMove({
 
     const renameTo =
       default_name != null && name !== default_name ? name : null;
-    safe(
-      commands.updateRuntimeState("copy_move", rememberedOf(options, stock)),
-    );
+    for (const [key, value] of changedToggles(options, defaults, stock)) {
+      safe(commands.updateRuntimeState(`copy_move.${key}`, value));
+    }
     safe(commands.startCopyMove(kind, sources, destination, options, renameTo));
   }
 
