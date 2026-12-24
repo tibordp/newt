@@ -89,8 +89,7 @@ export const commands = {
 	createDirectory: (paneHandle: PaneHandle | null, path: VfsPath, name: string, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("create_directory", { paneHandle, path, name }, options)),
 	touchFile: (paneHandle: PaneHandle | null, path: VfsPath, name: string, openEditor: boolean | null, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("touch_file", { paneHandle, path, name, openEditor }, options)),
 	rename: (paneHandle: PaneHandle | null, basePath: VfsPath, oldName: string, newName: string, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("rename", { paneHandle, basePath, oldName, newName }, options)),
-	setMetadata: (paneHandle: PaneHandle | null, paths: VfsPath[], modeSet: number, modeClear: number, uid: number | null, gid: number | null, recursive: boolean, crossMountPoints: boolean, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("set_metadata", { paneHandle, paths, modeSet, modeClear, uid, gid, recursive, crossMountPoints }, options)),
-	applyProperties: (paneHandle: PaneHandle | null, paths: VfsPath[], patch: PropertyPatch, recursive: boolean, crossMountPoints: boolean, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("apply_properties", { paneHandle, paths, patch, recursive, crossMountPoints }, options)),
+	changeProperties: (paneHandle: PaneHandle | null, paths: VfsPath[], change: PropertyChange, recursive: boolean, crossMountPoints: boolean, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("change_properties", { paneHandle, paths, change, recursive, crossMountPoints }, options)),
 	startOperation: (request: OperationRequest, options?: InvokeOptions) => typedError<number, string>(__TAURI_INVOKE("start_operation", { request }, options)),
 	startCopyMove: (kind: string, sources: VfsPath[], destination: VfsPath, options: CopyOptions, renameTo: string | null, _options?: InvokeOptions) => typedError<number, string>(__TAURI_INVOKE("start_copy_move", { kind, sources, destination, options, renameTo }, _options)),
 	startCreateArchive: (sources: VfsPath[], destination: VfsPath, options: ArchiveOptions, _options?: InvokeOptions) => typedError<number, string>(__TAURI_INVOKE("start_create_archive", { sources, destination, options }, _options)),
@@ -2347,7 +2346,7 @@ export type OperationRequest = ({ Copy: {
 	 *  `destination` (shell `cp src dest-that-does-not-exist`).
 	 */
 	rename_to?: string | null,
-} }) & { ApplyProperties?: never; BatchRename?: never; CreateArchive?: never; DebugSleep?: never; Delete?: never; Move?: never; Rename?: never; RunCommand?: never; SetMetadata?: never } | ({ Move: {
+} }) & { BatchRename?: never; ChangeProperties?: never; CreateArchive?: never; DebugSleep?: never; Delete?: never; Move?: never; Rename?: never; RunCommand?: never } | ({ Move: {
 	sources: VfsPath[],
 	destination: VfsPath,
 	options?: CopyOptions,
@@ -2356,7 +2355,7 @@ export type OperationRequest = ({ Copy: {
 	 *  `destination` (shell `mv src dest-that-does-not-exist`).
 	 */
 	rename_to?: string | null,
-} }) & { ApplyProperties?: never; BatchRename?: never; Copy?: never; CreateArchive?: never; DebugSleep?: never; Delete?: never; Rename?: never; RunCommand?: never; SetMetadata?: never } | 
+} }) & { BatchRename?: never; ChangeProperties?: never; Copy?: never; CreateArchive?: never; DebugSleep?: never; Delete?: never; Rename?: never; RunCommand?: never } | 
 /**
  *  Give `source` a new leaf name in its parent. Uses native
  *  `Vfs::rename` when available, else copy+delete (so S3 objects and
@@ -2365,7 +2364,7 @@ export type OperationRequest = ({ Copy: {
 ({ Rename: {
 	source: VfsPath,
 	new_name: string,
-} }) & { ApplyProperties?: never; BatchRename?: never; Copy?: never; CreateArchive?: never; DebugSleep?: never; Delete?: never; Move?: never; RunCommand?: never; SetMetadata?: never } | 
+} }) & { BatchRename?: never; ChangeProperties?: never; Copy?: never; CreateArchive?: never; DebugSleep?: never; Delete?: never; Move?: never; RunCommand?: never } | 
 /**
  *  Rename entries in their folders, each to its own new name, in an
  *  order that vacates every name before it's taken. Never replaces an
@@ -2373,7 +2372,7 @@ export type OperationRequest = ({ Copy: {
  */
 ({ BatchRename: {
 	folders: BatchRenameFolder[],
-} }) & { ApplyProperties?: never; Copy?: never; CreateArchive?: never; DebugSleep?: never; Delete?: never; Move?: never; Rename?: never; RunCommand?: never; SetMetadata?: never } | ({ Delete: {
+} }) & { ChangeProperties?: never; Copy?: never; CreateArchive?: never; DebugSleep?: never; Delete?: never; Move?: never; Rename?: never; RunCommand?: never } | ({ Delete: {
 	paths: VfsPath[],
 	/**  Move to the OS trash (`Vfs::trash_item`) instead of deleting. */
 	to_trash?: boolean,
@@ -2382,40 +2381,26 @@ export type OperationRequest = ({ Copy: {
 	 *  under the selection is left alone, contents included.
 	 */
 	cross_mount_points?: boolean,
-} }) & { ApplyProperties?: never; BatchRename?: never; Copy?: never; CreateArchive?: never; DebugSleep?: never; Move?: never; Rename?: never; RunCommand?: never; SetMetadata?: never } | ({ CreateArchive: {
+} }) & { BatchRename?: never; ChangeProperties?: never; Copy?: never; CreateArchive?: never; DebugSleep?: never; Move?: never; Rename?: never; RunCommand?: never } | ({ CreateArchive: {
 	sources: VfsPath[],
 	/**  Full path of the archive file itself, not its directory. */
 	destination: VfsPath,
 	options: ArchiveOptions,
-} }) & { ApplyProperties?: never; BatchRename?: never; Copy?: never; DebugSleep?: never; Delete?: never; Move?: never; Rename?: never; RunCommand?: never; SetMetadata?: never } | ({ SetMetadata: {
+} }) & { BatchRename?: never; ChangeProperties?: never; Copy?: never; DebugSleep?: never; Delete?: never; Move?: never; Rename?: never; RunCommand?: never } | ({ ChangeProperties: {
 	paths: VfsPath[],
-	/**  Bits to force ON (applied as `old_mode | mode_set`) */
-	mode_set: number,
-	/**  Bits to force OFF (applied as `old_mode & !mode_clear`) */
-	mode_clear: number,
-	uid: number | null,
-	gid: number | null,
+	change: PropertyChange,
+	/**  Everything under the paths too. */
 	recursive: boolean,
 	/**  As on `Delete`; meaningful only with `recursive`. */
 	cross_mount_points?: boolean,
-} }) & { ApplyProperties?: never; BatchRename?: never; Copy?: never; CreateArchive?: never; DebugSleep?: never; Delete?: never; Move?: never; Rename?: never; RunCommand?: never } | 
-/**
- *  Apply a property-sheet patch (`Vfs::apply_properties`) to each
- *  path; `recursive` walks directories/prefixes like `SetMetadata`.
- */
-({ ApplyProperties: {
-	paths: VfsPath[],
-	patch: PropertyPatch,
-	recursive: boolean,
-	cross_mount_points?: boolean,
-} }) & { BatchRename?: never; Copy?: never; CreateArchive?: never; DebugSleep?: never; Delete?: never; Move?: never; Rename?: never; RunCommand?: never; SetMetadata?: never } | ({ RunCommand: {
+} }) & { BatchRename?: never; Copy?: never; CreateArchive?: never; DebugSleep?: never; Delete?: never; Move?: never; Rename?: never; RunCommand?: never } | ({ RunCommand: {
 	command: string,
 	/**
 	 *  VFS path, not `std::path` — crosses RPC; the executor (the
 	 *  agent in a remote session) converts to native in its own OS.
 	 */
 	working_dir: string | null,
-} }) & { ApplyProperties?: never; BatchRename?: never; Copy?: never; CreateArchive?: never; DebugSleep?: never; Delete?: never; Move?: never; Rename?: never; SetMetadata?: never } | 
+} }) & { BatchRename?: never; ChangeProperties?: never; Copy?: never; CreateArchive?: never; DebugSleep?: never; Delete?: never; Move?: never; Rename?: never } | 
 /**
  *  Synthetic long-running operation for manual testing of the progress
  *  UI — scan phase, prepared totals, ticking progress, and completion.
@@ -2425,7 +2410,7 @@ export type OperationRequest = ({ Copy: {
  */
 ({ DebugSleep: {
 	duration_seconds: number,
-} }) & { ApplyProperties?: never; BatchRename?: never; Copy?: never; CreateArchive?: never; Delete?: never; Move?: never; Rename?: never; RunCommand?: never; SetMetadata?: never };
+} }) & { BatchRename?: never; ChangeProperties?: never; Copy?: never; CreateArchive?: never; Delete?: never; Move?: never; Rename?: never; RunCommand?: never };
 
 export type OperationState = {
 	id: number,
@@ -2563,6 +2548,25 @@ export type Peer = {
 };
 
 export type PlatformStyle = "macos" | "windows" | "gnome" | "kde";
+
+/**
+ *  Everything the Properties dialog changes about a file. The filesystem
+ *  applies it whole (`Vfs::apply_properties`), since only it knows which
+ *  change gets in the way of which.
+ */
+export type PropertyChange = {
+	/**
+	 *  Mode bits to force on; those in neither mask stay as each file has
+	 *  them.
+	 */
+	mode_set: number,
+	/**  Mode bits to force off. */
+	mode_clear: number,
+	uid: number | null,
+	gid: number | null,
+	/**  Edits to the property sheet. */
+	sheet: PropertyPatch,
+};
 
 export type PropertyField = {
 	/**  Stable key (e.g. `s3.meta`) — patch target and i18n/docs anchor. */

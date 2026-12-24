@@ -1077,14 +1077,17 @@ impl Vfs for MockVfs {
         match entries.get_mut(path.as_wire_str()) {
             Some(MockEntry::File { mode, uid, gid, .. })
             | Some(MockEntry::Directory { mode, uid, gid, .. }) => {
-                if let Some(p) = meta.permissions {
-                    *mode = p;
-                }
                 if let Some(u) = meta.uid {
                     *uid = u;
                 }
                 if let Some(g) = meta.gid {
                     *gid = g;
+                }
+                if meta.uid.is_some() || meta.gid.is_some() {
+                    *mode &= !0o6000;
+                }
+                if let Some(p) = meta.permissions {
+                    *mode = p;
                 }
                 Ok(())
             }

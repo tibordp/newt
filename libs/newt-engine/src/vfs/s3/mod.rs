@@ -13,7 +13,7 @@ use crate::vfs::{File, FsStats};
 use newt_common::path::{Path, PathBuf};
 use newt_common::{Error, ErrorKind};
 
-use super::properties::{PropertyPatch, PropertySheet};
+use super::properties::{PropertyChange, PropertySheet, apply_fixed_part};
 use super::{
     Breadcrumb, DisplayPathMatch, RegisteredDescriptor, Vfs, VfsAsyncWriter, VfsChangeNotifier,
     VfsDescriptor, VfsRandomReader,
@@ -1297,8 +1297,9 @@ impl Vfs for S3Vfs {
         self.build_property_sheet(path).await
     }
 
-    async fn apply_properties(&self, path: &Path, patch: &PropertyPatch) -> Result<(), Error> {
-        self.apply_property_patch(path, patch).await
+    async fn apply_properties(&self, path: &Path, change: &PropertyChange) -> Result<(), Error> {
+        apply_fixed_part(self, path, change).await?;
+        self.apply_property_patch(path, &change.sheet).await
     }
 
     async fn create_directory(&self, path: &Path) -> Result<(), Error> {

@@ -2,15 +2,15 @@
 export type ModeBits = { set: number; clear: number };
 
 // The mode bits Apply sends. A recursive change gives the whole tree the
-// permissions shown, unless only the ownership was edited; otherwise just the
+// permissions shown, unless only other things were edited; otherwise just the
 // bits that were changed go out.
 export function modeToApply(
   initial: ModeBits,
   shown: ModeBits,
-  options: { recursive: boolean; ownershipChanged: boolean },
+  options: { recursive: boolean; otherEdits: boolean },
 ): ModeBits {
   const edited = shown.set !== initial.set || shown.clear !== initial.clear;
-  if (options.recursive && (edited || !options.ownershipChanged)) return shown;
+  if (options.recursive && (edited || !options.otherEdits)) return shown;
   return {
     set: shown.set & ~initial.set,
     clear: shown.clear & ~initial.clear,

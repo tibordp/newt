@@ -353,43 +353,35 @@ export default function Properties({
   const ownershipInvalid =
     (ownerChanged && parseOwnerId(ownerEdit.value) === null) ||
     (groupChanged && parseOwnerId(groupEdit.value) === null);
-  const metaDirty = modeChanged || ownerChanged || groupChanged;
-  const isDirty = metaDirty || sheetOps.length > 0;
+  const isDirty =
+    modeChanged || ownerChanged || groupChanged || sheetOps.length > 0;
 
   function onApply() {
-    // The two editors apply through separate operations; fire only the
-    // ones with actual changes (recursive-only counts for the
-    // permission editor, matching its historical behavior).
-    if (canEdit && (metaDirty || (recursive && sheetOps.length === 0))) {
-      const mode = modeToApply(
-        { set: initialModeSet, clear: initialModeClear },
-        { set: modeSet, clear: modeClear },
-        { recursive, ownershipChanged: ownerChanged || groupChanged },
-      );
-      safe(
-        commands.setMetadata(
-          context?.pane_handle ?? null,
-          paths,
-          mode.set,
-          mode.clear,
-          ownerChanged ? parseOwnerId(ownerEdit.value) : null,
-          groupChanged ? parseOwnerId(groupEdit.value) : null,
-          recursive,
-          crossMountPoints,
-        ),
-      );
-    }
-    if (sheetOps.length > 0) {
-      safe(
-        commands.applyProperties(
-          context?.pane_handle ?? null,
-          paths,
-          { ops: sheetOps },
-          recursive,
-          crossMountPoints,
-        ),
-      );
-    }
+    const mode = canEdit
+      ? modeToApply(
+          { set: initialModeSet, clear: initialModeClear },
+          { set: modeSet, clear: modeClear },
+          {
+            recursive,
+            otherEdits: ownerChanged || groupChanged || sheetOps.length > 0,
+          },
+        )
+      : { set: 0, clear: 0 };
+    safe(
+      commands.changeProperties(
+        context?.pane_handle ?? null,
+        paths,
+        {
+          mode_set: mode.set,
+          mode_clear: mode.clear,
+          uid: ownerChanged ? parseOwnerId(ownerEdit.value) : null,
+          gid: groupChanged ? parseOwnerId(groupEdit.value) : null,
+          sheet: { ops: sheetOps },
+        },
+        recursive,
+        crossMountPoints,
+      ),
+    );
   }
 
   const typeLabel = symlink ? "Symbolic link" : is_dir ? "Directory" : "File";

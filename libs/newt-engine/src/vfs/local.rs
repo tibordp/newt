@@ -904,10 +904,6 @@ impl Vfs for LocalVfs {
         tokio::task::spawn_blocking(move || {
             #[cfg(unix)]
             {
-                if let Some(permissions) = meta.permissions {
-                    set_own_permissions(&path, permissions)?;
-                }
-
                 let uid = meta.uid.map(nix::unistd::Uid::from_raw);
                 let gid = meta.gid.map(nix::unistd::Gid::from_raw);
                 if uid.is_some() || gid.is_some() {
@@ -924,6 +920,10 @@ impl Vfs for LocalVfs {
                     {
                         return Err(std::io::Error::last_os_error().into());
                     }
+                }
+
+                if let Some(permissions) = meta.permissions {
+                    set_own_permissions(&path, permissions)?;
                 }
 
                 if let Some(times) = file_times(&meta) {
@@ -1888,6 +1888,39 @@ mod write_range_tests {
                 .kind,
             ErrorKind::NotFound
         );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod set_metadata_tests {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+
+    use super::LocalVfs;
+    use crate::vfs::{Vfs, VfsMetadata};
+    use newt_common::path::PathBuf;
+
+    #[tokio::test]
+    async fn a_group_and_a_set_uid_mode_go_together() {
+        let tmp = tempfile::tempdir().unwrap();
+        let file = tmp.path().join("tool");
+        std::fs::write(&file, b"x").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let gid = std::fs::metadata(&file).unwrap().gid();
+
+        LocalVfs::new()
+            .set_metadata(
+                &PathBuf::from_native(&file),
+                &VfsMetadata {
+                    permissions: Some(0o4755),
+                    gid: Some(gid),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        assert_eq!(mode & 0o7777, 0o4755);
     }
 }
 

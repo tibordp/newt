@@ -47,8 +47,8 @@ pub use progress::{
     VfsProgressSink,
 };
 pub use properties::{
-    PropertyField, PropertyFieldValue, PropertyGrant, PropertyGrantee, PropertyGroup,
-    PropertyPatch, PropertyPatchOp, PropertySheet, PropertyValuePatch, fold_sheets,
+    PropertyChange, PropertyField, PropertyFieldValue, PropertyGrant, PropertyGrantee,
+    PropertyGroup, PropertyPatch, PropertyPatchOp, PropertySheet, PropertyValuePatch, fold_sheets,
 };
 pub use registry::{
     RegisteredDescriptor, VfsRegistry, VfsRegistryFs, all_descriptors, lookup_descriptor,
@@ -724,7 +724,9 @@ pub trait Vfs: Send + Sync {
         ))
     }
 
-    /// Applies to `path` itself, never to a symlink's target.
+    /// Applies to `path` itself, never to a symlink's target. The owner and
+    /// group take effect before the permissions: changing them drops the
+    /// set-UID and set-GID bits.
     async fn set_metadata(&self, path: &Path, meta: &VfsMetadata) -> Result<(), Error> {
         let _ = (path, meta);
         Err(Error::not_supported())
@@ -828,16 +830,21 @@ pub trait Vfs: Send + Sync {
     }
 
     // --- Extended properties ---
-    // VFSes overriding these must also override
+    // A VFS with a sheet overrides both of these and
     // `VfsDescriptor::has_extended_properties`.
     async fn get_property_sheet(&self, path: &Path) -> Result<PropertySheet, Error> {
         let _ = path;
         Err(Error::not_supported())
     }
 
-    async fn apply_properties(&self, path: &Path, patch: &PropertyPatch) -> Result<(), Error> {
-        let _ = (path, patch);
-        Err(Error::not_supported())
+    /// Applies `change` to `path` itself, never to a symlink's target.
+    async fn apply_properties(&self, path: &Path, change: &PropertyChange) -> Result<(), Error> {
+        properties::apply_fixed_part(self, path, change).await?;
+        if change.sheet.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::not_supported())
+        }
     }
 
     // --- Identity ---

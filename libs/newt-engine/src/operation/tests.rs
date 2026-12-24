@@ -7,7 +7,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::operation::*;
 use crate::test_support::{FailureSpec, MockRefusal, MockVfs, MockVfsConfig};
-use crate::vfs::VfsRegistry;
+use crate::vfs::{PropertyChange, VfsRegistry};
 use newt_common::path::PathBuf;
 use newt_common::path::{VfsId, VfsPath};
 
@@ -2863,7 +2863,7 @@ async fn test_rename_same_name_noop() {
 }
 
 // ===========================================================================
-// SetMetadata tests
+// ChangeProperties tests
 // ===========================================================================
 
 #[tokio::test]
@@ -2874,12 +2874,12 @@ async fn test_set_permissions_single_file() {
 
     let result = run_operation(
         vfs,
-        OperationRequest::SetMetadata {
+        OperationRequest::ChangeProperties {
             paths: vec![vfs_path("/a.txt")],
-            mode_set: 0o111,
-            mode_clear: 0,
-            uid: None,
-            gid: None,
+            change: PropertyChange {
+                mode_set: 0o111,
+                ..Default::default()
+            },
             recursive: false,
             cross_mount_points: false,
         },
@@ -2902,12 +2902,13 @@ async fn test_set_permissions_recursive() {
 
     let result = run_operation(
         vfs,
-        OperationRequest::SetMetadata {
+        OperationRequest::ChangeProperties {
             paths: vec![vfs_path("/mydir")],
-            mode_set: 0o700,
-            mode_clear: 0o077,
-            uid: None,
-            gid: None,
+            change: PropertyChange {
+                mode_set: 0o700,
+                mode_clear: 0o077,
+                ..Default::default()
+            },
             recursive: true,
             cross_mount_points: false,
         },
@@ -2942,12 +2943,12 @@ async fn test_set_permissions_error_skip() {
 
     let result = run_operation(
         vfs,
-        OperationRequest::SetMetadata {
+        OperationRequest::ChangeProperties {
             paths: vec![vfs_path("/a.txt"), vfs_path("/b.txt")],
-            mode_set: 0o111,
-            mode_clear: 0,
-            uid: None,
-            gid: None,
+            change: PropertyChange {
+                mode_set: 0o111,
+                ..Default::default()
+            },
             recursive: false,
             cross_mount_points: false,
         },
@@ -2972,12 +2973,13 @@ async fn test_set_metadata_mask() {
 
     let result = run_operation(
         vfs,
-        OperationRequest::SetMetadata {
+        OperationRequest::ChangeProperties {
             paths: vec![vfs_path("/a.txt")],
-            mode_set: 0o100,
-            mode_clear: 0o004,
-            uid: None,
-            gid: None,
+            change: PropertyChange {
+                mode_set: 0o100,
+                mode_clear: 0o004,
+                ..Default::default()
+            },
             recursive: false,
             cross_mount_points: false,
         },
@@ -2998,12 +3000,13 @@ async fn test_set_metadata_uid_gid() {
 
     let result = run_operation(
         vfs,
-        OperationRequest::SetMetadata {
+        OperationRequest::ChangeProperties {
             paths: vec![vfs_path("/a.txt"), vfs_path("/b.txt")],
-            mode_set: 0,
-            mode_clear: 0,
-            uid: Some(500),
-            gid: Some(600),
+            change: PropertyChange {
+                uid: Some(500),
+                gid: Some(600),
+                ..Default::default()
+            },
             recursive: false,
             cross_mount_points: false,
         },
@@ -3033,12 +3036,13 @@ async fn test_set_metadata_uid_gid_recursive() {
 
     let result = run_operation(
         vfs,
-        OperationRequest::SetMetadata {
+        OperationRequest::ChangeProperties {
             paths: vec![vfs_path("/mydir")],
-            mode_set: 0,
-            mode_clear: 0,
-            uid: Some(500),
-            gid: Some(600),
+            change: PropertyChange {
+                uid: Some(500),
+                gid: Some(600),
+                ..Default::default()
+            },
             recursive: true,
             cross_mount_points: false,
         },
@@ -3083,12 +3087,13 @@ async fn test_set_metadata_uid_gid_error_skip() {
 
     let result = run_operation(
         vfs,
-        OperationRequest::SetMetadata {
+        OperationRequest::ChangeProperties {
             paths: vec![vfs_path("/a.txt"), vfs_path("/b.txt")],
-            mode_set: 0,
-            mode_clear: 0,
-            uid: Some(500),
-            gid: Some(600),
+            change: PropertyChange {
+                uid: Some(500),
+                gid: Some(600),
+                ..Default::default()
+            },
             recursive: false,
             cross_mount_points: false,
         },
@@ -3103,6 +3108,66 @@ async fn test_set_metadata_uid_gid_error_skip() {
     // b.txt should be updated
     assert_eq!(result.vfs.get_uid("/b.txt"), Some(500));
     assert_eq!(result.vfs.get_gid("/b.txt"), Some(600));
+}
+
+/// A change of owner drops the set-UID bit; a mode edited along with it is
+/// the one the file had, with the edit made to it.
+#[tokio::test]
+async fn an_owner_and_a_mode_changed_together_keep_set_uid() {
+    let vfs = MockVfs::builder()
+        .file_with_owner("/a", b"a", 0o4755, 1000, 1000)
+        .build();
+
+    let result = run_operation(
+        vfs,
+        OperationRequest::ChangeProperties {
+            paths: vec![vfs_path("/a")],
+            change: PropertyChange {
+                mode_set: 0o020,
+                uid: Some(500),
+                ..Default::default()
+            },
+            recursive: false,
+            cross_mount_points: false,
+        },
+        skip_all,
+    )
+    .await;
+
+    assert!(has_completed(&result.events));
+    assert_eq!(result.vfs.get_uid("/a"), Some(500));
+    assert_eq!(result.vfs.get_mode("/a"), Some(0o4775));
+}
+
+#[tokio::test]
+async fn a_recursive_change_skips_directories_that_are_only_prefixes() {
+    let vfs = MockVfs::builder()
+        .dir_with_mode("/dir", 0o755)
+        .file_with_mode("/dir/a", b"a", 0o644)
+        .config(MockVfsConfig {
+            can_stat_directories: false,
+            ..Default::default()
+        })
+        .build();
+
+    let result = run_operation(
+        vfs,
+        OperationRequest::ChangeProperties {
+            paths: vec![vfs_path("/dir")],
+            change: PropertyChange {
+                mode_set: 0o020,
+                ..Default::default()
+            },
+            recursive: true,
+            cross_mount_points: false,
+        },
+        skip_all,
+    )
+    .await;
+
+    assert!(has_completed(&result.events));
+    assert_eq!(result.vfs.get_mode("/dir"), Some(0o755));
+    assert_eq!(result.vfs.get_mode("/dir/a"), Some(0o664));
 }
 
 // ===========================================================================
@@ -3921,8 +3986,8 @@ mod local_symlink {
     use tokio_util::sync::CancellationToken;
 
     use crate::operation::*;
-    use crate::vfs::VfsRegistry;
     use crate::vfs::local::LocalVfs;
+    use crate::vfs::{PropertyChange, VfsRegistry};
     use newt_common::path::{VfsId, VfsPath};
 
     async fn run(request: OperationRequest) -> Vec<OperationProgress> {
@@ -4286,12 +4351,12 @@ mod local_symlink {
         let link = tmp.path().join("link");
         std::os::unix::fs::symlink(&target, &link).expect("symlink");
 
-        run(OperationRequest::SetMetadata {
+        run(OperationRequest::ChangeProperties {
             paths: vec![vfs_path(&link)],
-            mode_set: 0o777,
-            mode_clear: 0,
-            uid: None,
-            gid: None,
+            change: PropertyChange {
+                mode_set: 0o777,
+                ..Default::default()
+            },
             recursive: true,
             cross_mount_points: false,
         })
@@ -4323,12 +4388,12 @@ mod local_symlink {
         std::os::unix::fs::symlink(&secret, tree.join("link")).expect("symlink");
 
         for (path, recursive) in [(tree.clone(), true), (tree.join("link"), false)] {
-            run(OperationRequest::SetMetadata {
+            run(OperationRequest::ChangeProperties {
                 paths: vec![vfs_path(&path)],
-                mode_set: 0o077,
-                mode_clear: 0,
-                uid: None,
-                gid: None,
+                change: PropertyChange {
+                    mode_set: 0o077,
+                    ..Default::default()
+                },
                 recursive,
                 cross_mount_points: false,
             })
@@ -4504,12 +4569,12 @@ async fn test_recursive_metadata_stays_out_of_mount_points_unless_told_to_cross(
         let issues = std::cell::RefCell::new(Vec::new());
         let result = run_operation(
             vfs,
-            OperationRequest::SetMetadata {
+            OperationRequest::ChangeProperties {
                 paths: vec![vfs_path("/top")],
-                mode_set: 0o007,
-                mode_clear: 0,
-                uid: None,
-                gid: None,
+                change: PropertyChange {
+                    mode_set: 0o007,
+                    ..Default::default()
+                },
                 recursive: true,
                 cross_mount_points,
             },

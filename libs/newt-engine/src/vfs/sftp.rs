@@ -1129,57 +1129,56 @@ impl Vfs for SftpVfs {
     }
 
     async fn set_metadata(&self, path: &Path, meta: &VfsMetadata) -> Result<(), Error> {
+        use openssh_sftp_client::UnixTimeStamp;
+        use openssh_sftp_client::metadata::MetaDataBuilder;
+
         debug!("sftp: set_metadata {}", path);
         self.check_alive()?;
         let mut fs = self.sftp.fs();
 
-        if fs
+        let current = fs
             .symlink_metadata(sftp_path(path))
             .await
-            .map_err(sftp_err)?
-            .file_type()
-            .is_some_and(|ft| ft.is_symlink())
-        {
+            .map_err(sftp_err)?;
+        if current.file_type().is_some_and(|ft| ft.is_symlink()) {
             return Err(Error::not_supported());
         }
-        let mut sftp_meta = openssh_sftp_client::metadata::MetaDataBuilder::new();
 
-        if let Some(permissions) = meta.permissions {
-            sftp_meta.permissions(mode_to_permissions(permissions));
-        }
-
+        // A request of its own: OpenSSH applies the owner last within one.
         if meta.uid.is_some() || meta.gid.is_some() {
-            let current = fs.symlink_metadata(sftp_path(path)).await.ok();
-            let uid = meta
-                .uid
-                .or_else(|| current.as_ref().and_then(|m| m.uid()))
-                .unwrap_or(0);
-            let gid = meta
-                .gid
-                .or_else(|| current.as_ref().and_then(|m| m.gid()))
-                .unwrap_or(0);
-            sftp_meta.id((uid, gid));
-        }
-
-        if meta.atime.is_some() || meta.mtime.is_some() {
-            use openssh_sftp_client::UnixTimeStamp;
-            let current = fs.symlink_metadata(sftp_path(path)).await.ok();
-            let atime = meta
-                .atime
-                .and_then(|t| UnixTimeStamp::new(t).ok())
-                .or_else(|| current.as_ref().and_then(|m| m.accessed()))
-                .unwrap_or(UnixTimeStamp::unix_epoch());
-            let mtime = meta
-                .mtime
-                .and_then(|t| UnixTimeStamp::new(t).ok())
-                .or_else(|| current.as_ref().and_then(|m| m.modified()))
-                .unwrap_or(UnixTimeStamp::unix_epoch());
-            sftp_meta.time(atime, mtime);
-        }
-
-        fs.set_metadata(sftp_path(path), sftp_meta.create())
+            let uid = meta.uid.or_else(|| current.uid()).unwrap_or(0);
+            let gid = meta.gid.or_else(|| current.gid()).unwrap_or(0);
+            fs.set_metadata(
+                sftp_path(path),
+                MetaDataBuilder::new().id((uid, gid)).create(),
+            )
             .await
             .map_err(sftp_err)?;
+        }
+
+        let sets_times = meta.atime.is_some() || meta.mtime.is_some();
+        if meta.permissions.is_some() || sets_times {
+            let mut sftp_meta = MetaDataBuilder::new();
+            if let Some(permissions) = meta.permissions {
+                sftp_meta.permissions(mode_to_permissions(permissions));
+            }
+            if sets_times {
+                let atime = meta
+                    .atime
+                    .and_then(|t| UnixTimeStamp::new(t).ok())
+                    .or_else(|| current.accessed())
+                    .unwrap_or(UnixTimeStamp::unix_epoch());
+                let mtime = meta
+                    .mtime
+                    .and_then(|t| UnixTimeStamp::new(t).ok())
+                    .or_else(|| current.modified())
+                    .unwrap_or(UnixTimeStamp::unix_epoch());
+                sftp_meta.time(atime, mtime);
+            }
+            fs.set_metadata(sftp_path(path), sftp_meta.create())
+                .await
+                .map_err(sftp_err)?;
+        }
         self.notifier.notify(path);
 
         Ok(())

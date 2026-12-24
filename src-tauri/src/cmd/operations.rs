@@ -253,53 +253,17 @@ pub async fn rename(
 
 #[tauri::command]
 #[specta::specta]
-#[allow(clippy::too_many_arguments)]
-pub async fn set_metadata(
+pub async fn change_properties(
     ctx: MainWindowContext,
     pane_handle: Option<PaneHandle>,
     paths: Vec<VfsPath>,
-    mode_set: u32,
-    mode_clear: u32,
-    uid: Option<u32>,
-    gid: Option<u32>,
+    change: newt_engine::vfs::PropertyChange,
     recursive: bool,
     cross_mount_points: bool,
 ) -> Result<(), Error> {
-    let request = OperationRequest::SetMetadata {
+    let request = OperationRequest::ChangeProperties {
         paths,
-        mode_set,
-        mode_clear,
-        uid,
-        gid,
-        recursive,
-        cross_mount_points,
-    };
-    start_operation(ctx.clone(), request).await?;
-
-    ctx.with_update_async(|gs| async move {
-        gs.close_modal();
-        if let Some(pane_handle) = pane_handle {
-            let pane = gs.panes.require(pane_handle)?;
-            pane.refresh(None, true).await?;
-        }
-        Ok(())
-    })
-    .await
-}
-
-#[tauri::command]
-#[specta::specta]
-pub async fn apply_properties(
-    ctx: MainWindowContext,
-    pane_handle: Option<PaneHandle>,
-    paths: Vec<VfsPath>,
-    patch: newt_engine::vfs::PropertyPatch,
-    recursive: bool,
-    cross_mount_points: bool,
-) -> Result<(), Error> {
-    let request = OperationRequest::ApplyProperties {
-        paths,
-        patch,
+        change,
         recursive,
         cross_mount_points,
     };
@@ -335,8 +299,7 @@ fn changed_dirs(request: &OperationRequest) -> Vec<VfsPath> {
             destination.parent().into_iter().collect()
         }
         // A folder's own listing shows a recursive change.
-        OperationRequest::SetMetadata { paths, .. }
-        | OperationRequest::ApplyProperties { paths, .. } => {
+        OperationRequest::ChangeProperties { paths, .. } => {
             [paths.clone(), parents(paths)].concat()
         }
         OperationRequest::RunCommand { .. } | OperationRequest::DebugSleep { .. } => Vec::new(),
@@ -458,13 +421,9 @@ pub async fn start_operation_with_end_hook(
                 ctx.format_vfs_path(destination),
             ),
         ),
-        OperationRequest::SetMetadata { paths, .. } => (
-            "chmod".to_string(),
-            format!("Setting metadata on {} item(s)", paths.len()),
-        ),
-        OperationRequest::ApplyProperties { paths, .. } => (
+        OperationRequest::ChangeProperties { paths, .. } => (
             "properties".to_string(),
-            format!("Updating properties on {} item(s)", paths.len()),
+            format!("Changing properties of {} item(s)", paths.len()),
         ),
         OperationRequest::RunCommand { command, .. } => {
             ("command".to_string(), format!("Running: {}", command))

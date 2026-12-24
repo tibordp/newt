@@ -10,7 +10,11 @@
 
 use std::collections::BTreeMap;
 
+use newt_common::Error;
+use newt_common::path::Path;
 use serde::{Deserialize, Serialize};
+
+use super::{Vfs, VfsMetadata};
 
 // ---------------------------------------------------------------------------
 // Sheet
@@ -132,6 +136,62 @@ pub enum PropertyValuePatch {
     },
     /// Grants: whole-list replace (no per-grant merge semantics).
     ReplaceGrants { grants: Vec<PropertyGrant> },
+}
+
+/// Everything the Properties dialog changes about a file. The filesystem
+/// applies it whole (`Vfs::apply_properties`), since only it knows which
+/// change gets in the way of which.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, specta::Type)]
+pub struct PropertyChange {
+    /// Mode bits to force on; those in neither mask stay as each file has
+    /// them.
+    pub mode_set: u32,
+    /// Mode bits to force off.
+    pub mode_clear: u32,
+    pub uid: Option<u32>,
+    pub gid: Option<u32>,
+    /// Edits to the property sheet.
+    pub sheet: PropertyPatch,
+}
+
+impl PropertyChange {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// The part of `change` that isn't the sheet, through `set_metadata`.
+pub async fn apply_fixed_part<V: Vfs + ?Sized>(
+    vfs: &V,
+    path: &Path,
+    change: &PropertyChange,
+) -> Result<(), Error> {
+    let permissions = if change.mode_set != 0 || change.mode_clear != 0 {
+        let file = vfs.file_info(path, false).await?;
+        if file.is_symlink() {
+            // A link's own mode is fixed or meaningless; its target is
+            // changed as itself, if it's selected.
+            None
+        } else {
+            let mode = file.mode.ok_or_else(Error::not_supported)?;
+            Some((mode.0 | change.mode_set) & !change.mode_clear)
+        }
+    } else {
+        None
+    };
+    if permissions.is_none() && change.uid.is_none() && change.gid.is_none() {
+        return Ok(());
+    }
+    vfs.set_metadata(
+        path,
+        &VfsMetadata {
+            permissions,
+            uid: change.uid,
+            gid: change.gid,
+            ..Default::default()
+        },
+    )
+    .await
 }
 
 // ---------------------------------------------------------------------------

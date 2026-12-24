@@ -274,25 +274,12 @@ pub enum OperationRequest {
         destination: VfsPath,
         options: ArchiveOptions,
     },
-    SetMetadata {
+    ChangeProperties {
         paths: Vec<VfsPath>,
-        /// Bits to force ON (applied as `old_mode | mode_set`)
-        mode_set: u32,
-        /// Bits to force OFF (applied as `old_mode & !mode_clear`)
-        mode_clear: u32,
-        uid: Option<u32>,
-        gid: Option<u32>,
+        change: crate::vfs::PropertyChange,
+        /// Everything under the paths too.
         recursive: bool,
         /// As on `Delete`; meaningful only with `recursive`.
-        #[serde(default)]
-        cross_mount_points: bool,
-    },
-    /// Apply a property-sheet patch (`Vfs::apply_properties`) to each
-    /// path; `recursive` walks directories/prefixes like `SetMetadata`.
-    ApplyProperties {
-        paths: Vec<VfsPath>,
-        patch: crate::vfs::PropertyPatch,
-        recursive: bool,
         #[serde(default)]
         cross_mount_points: bool,
     },
@@ -690,40 +677,17 @@ pub async fn execute_operation(
             )
             .await
         }
-        OperationRequest::SetMetadata {
+        OperationRequest::ChangeProperties {
             paths,
-            mode_set,
-            mode_clear,
-            uid,
-            gid,
+            change,
             recursive,
             cross_mount_points,
         } => {
-            execute_set_metadata(
+            execute_change_properties(
                 &mut reporter,
                 &context,
                 paths,
-                mode_set,
-                mode_clear,
-                uid,
-                gid,
-                recursive,
-                cross_mount_points,
-                cancel.clone(),
-            )
-            .await
-        }
-        OperationRequest::ApplyProperties {
-            paths,
-            patch,
-            recursive,
-            cross_mount_points,
-        } => {
-            execute_apply_properties(
-                &mut reporter,
-                &context,
-                paths,
-                patch,
+                change,
                 recursive,
                 cross_mount_points,
                 cancel.clone(),

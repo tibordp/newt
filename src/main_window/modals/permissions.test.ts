@@ -7,7 +7,7 @@ const none = { set: 0, clear: 0 };
 
 describe("modeToApply", () => {
   it("sends only the changed bits", () => {
-    const options = { recursive: false, ownershipChanged: false };
+    const options = { recursive: false, otherEdits: false };
     expect(modeToApply(bits(0o755), bits(0o775), options)).toEqual({
       set: 0o020,
       clear: 0,
@@ -18,12 +18,12 @@ describe("modeToApply", () => {
     });
   });
 
-  it("leaves the mode out of an ownership change", () => {
+  it("leaves the mode out of a change to something else", () => {
     for (const recursive of [false, true]) {
       expect(
         modeToApply(bits(0o755), bits(0o755), {
           recursive,
-          ownershipChanged: true,
+          otherEdits: true,
         }),
       ).toEqual(none);
     }
@@ -32,15 +32,15 @@ describe("modeToApply", () => {
   it("gives a tree the permissions shown", () => {
     // Execute left unchanged, so files and folders each keep theirs.
     const shown = { set: 0o644, clear: 0o7022 };
-    for (const ownershipChanged of [false, true]) {
+    for (const otherEdits of [false, true]) {
       expect(
-        modeToApply(bits(0o755), shown, { recursive: true, ownershipChanged }),
+        modeToApply(bits(0o755), shown, { recursive: true, otherEdits }),
       ).toEqual(shown);
     }
     expect(
       modeToApply(bits(0o755), bits(0o755), {
         recursive: true,
-        ownershipChanged: false,
+        otherEdits: false,
       }),
     ).toEqual(bits(0o755));
   });
