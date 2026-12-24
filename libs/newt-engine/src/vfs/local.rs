@@ -1055,20 +1055,29 @@ fn create_new_refusal_blocking(path: &StdPath, e: std::io::Error) -> Error {
     e.into()
 }
 
+/// Make `dst` a clone of `src`, sharing its data, with its mode, as std's
+/// copy gives. False where the filesystem can't.
+#[cfg(target_os = "linux")]
+fn clone_into(src: &std::fs::File, dst: &std::fs::File) -> std::io::Result<bool> {
+    use std::os::unix::io::AsRawFd;
+    if unsafe { libc::ioctl(dst.as_raw_fd(), libc::FICLONE, src.as_raw_fd()) } != 0 {
+        return Ok(false);
+    }
+    dst.set_permissions(src.metadata()?.permissions())?;
+    Ok(true)
+}
+
 /// Copy `from` over `to` in the kernel where the platform can.
 fn kernel_copy(from: &StdPath, to: &StdPath) -> Result<(), Error> {
     // Try FICLONE (instant COW clone) first on Linux.
     #[cfg(target_os = "linux")]
     {
-        use std::os::unix::io::AsRawFd;
         let src = std::fs::File::open(from)?;
         let dst = std::fs::File::create(to)?;
-        let ret = unsafe { libc::ioctl(dst.as_raw_fd(), libc::FICLONE, src.as_raw_fd()) };
-        if ret == 0 {
+        if clone_into(&src, &dst)? {
             return Ok(());
         }
-        // FICLONE failed (unsupported FS); fs::copy truncates what is
-        // there.
+        // fs::copy truncates what is there.
     }
 
     // Fall back to the platform's kernel-assisted path
@@ -1108,12 +1117,8 @@ fn copy_into_reserved(from: &StdPath, _to: &StdPath, dst: std::fs::File) -> Resu
 fn copy_into_reserved(from: &StdPath, _to: &StdPath, mut dst: std::fs::File) -> Result<(), Error> {
     let mut src = std::fs::File::open(from)?;
     #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::io::AsRawFd;
-        let ret = unsafe { libc::ioctl(dst.as_raw_fd(), libc::FICLONE, src.as_raw_fd()) };
-        if ret == 0 {
-            return Ok(());
-        }
+    if clone_into(&src, &dst)? {
+        return Ok(());
     }
     // copy_file_range/sendfile between the two descriptors, and the
     // source's mode, as std's copy gives.
@@ -2308,6 +2313,22 @@ mod exclusive_write_tests {
             .await
             .unwrap();
         assert_eq!(std::fs::read(&fresh).unwrap(), b"new");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_kernel_copy_carries_the_data_and_the_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (src, to) = (dir.path().join("src"), dir.path().join("to"));
+        std::fs::write(&src, b"payload").unwrap();
+        std::fs::set_permissions(&src, std::fs::Permissions::from_mode(0o750)).unwrap();
+
+        super::kernel_copy(&src, &to).unwrap();
+
+        assert_eq!(std::fs::read(&to).unwrap(), b"payload");
+        let mode = std::fs::metadata(&to).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o750);
     }
 
     #[cfg(unix)]
