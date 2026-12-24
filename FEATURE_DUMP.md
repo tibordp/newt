@@ -1836,7 +1836,7 @@ Everything a template interpolates is quoted for the shell the command runs in, 
 | `hostname` | String | The hostname of the machine running Newt — in a remote session too, where the command itself runs remotely |
 | `env.NAME` | String | An environment variable of the Newt process (e.g., `env.HOME`, `env.PATH`) — likewise this machine's, not the remote's |
 
-"None" values are defined (`is defined` is true) but test as `none`.
+"None" values are defined (`is defined` is true) but test as `none`, and insert nothing. A value that doesn't exist — a mistyped `{{ file.pth }}` or `{{ dri }}` — is an error that names it and lists the ones there are, and the command doesn't run. On `..` or in an empty folder there is no `file`, so a command using one is an error there; `{% if file %}…{% endif %}` makes one that does without.
 
 ### Custom Filters
 

@@ -67,6 +67,12 @@ impl std::fmt::Display for FileTemplateObject {
 }
 
 impl minijinja::value::Object for FileTemplateObject {
+    /// Also what makes `{% if file %}` true: an object with nothing in it
+    /// counts as false.
+    fn enumerate(self: &std::sync::Arc<Self>) -> minijinja::value::Enumerator {
+        minijinja::value::Enumerator::Str(FILE_ATTRIBUTES)
+    }
+
     fn get_value(self: &std::sync::Arc<Self>, key: &minijinja::Value) -> Option<minijinja::Value> {
         match key.as_str()? {
             "name" => Some(minijinja::Value::from(self.name.clone())),
@@ -86,10 +92,22 @@ impl minijinja::value::Object for FileTemplateObject {
                 Some(ns) => Some(minijinja::Value::from(ns / 1_000_000_000)),
                 None => Some(minijinja::Value::from(())),
             },
-            _ => None,
+            // Fails wherever it's used. Without a value it would only be
+            // left out, and `rm -r {{ file.pth }}/` is another command.
+            key => Some(
+                minijinja::Error::new(
+                    minijinja::ErrorKind::UndefinedError,
+                    format!("a file has no `{key}`, only {}", FILE_ATTRIBUTES.join(", ")),
+                )
+                .into(),
+            ),
         }
     }
 }
+
+const FILE_ATTRIBUTES: &[&str] = &[
+    "name", "path", "source", "stem", "ext", "is_dir", "size", "modified",
+];
 
 /// Environment variables accessor for minijinja templates.
 #[derive(Debug)]
@@ -120,10 +138,33 @@ struct CollectedInputs {
 
 // --- Template engine setup ---
 
-/// Set up the minijinja environment with all custom filters and functions.
+/// An error for a value that isn't there, such as an attribute no file has.
+/// The engine raises it for `file.pth` itself, but not for what a filter
+/// returns.
+fn present(value: minijinja::Value) -> Result<minijinja::Value, minijinja::Error> {
+    if value.kind() != minijinja::value::ValueKind::Invalid {
+        return Ok(value);
+    }
+    // There is no other way to the error in it.
+    let text = value.to_string();
+    let error = text
+        .trim_start_matches("<invalid value: ")
+        .trim_start_matches("undefined value: ")
+        .trim_end_matches('>');
+    Err(minijinja::Error::new(
+        minijinja::ErrorKind::UndefinedError,
+        error.to_string(),
+    ))
+}
+
+fn items(list: &minijinja::Value) -> Result<Vec<minijinja::Value>, minijinja::Error> {
+    list.try_iter()?.map(present).collect()
+}
+
 /// `value` as it goes into the command line: quoted as one word per item
 /// unless marked safe (`| raw`, or already quoted by `| shell_quote`).
 fn shell_render(flavor: ShellFlavor, value: &minijinja::Value) -> Result<String, minijinja::Error> {
+    let value = &present(value.clone())?;
     if value.is_undefined() || value.is_none() {
         return Ok(String::new());
     }
@@ -131,9 +172,9 @@ fn shell_render(flavor: ShellFlavor, value: &minijinja::Value) -> Result<String,
         return Ok(value.to_string());
     }
     if value.kind() == minijinja::value::ValueKind::Seq {
-        let words = value
-            .try_iter()?
-            .map(|item| shell_render(flavor, &item))
+        let words = items(value)?
+            .iter()
+            .map(|item| shell_render(flavor, item))
             .collect::<Result<Vec<_>, _>>()?;
         return Ok(words.join(" "));
     }
@@ -142,6 +183,7 @@ fn shell_render(flavor: ShellFlavor, value: &minijinja::Value) -> Result<String,
         .map_err(|e| minijinja::Error::new(minijinja::ErrorKind::InvalidOperation, e))
 }
 
+/// Set up the minijinja environment with all custom filters and functions.
 fn setup_template_env(
     env: &mut minijinja::Environment<'_>,
     flavor: ShellFlavor,
@@ -149,6 +191,8 @@ fn setup_template_env(
     confirm_responses: Option<Vec<bool>>,
     collected: Option<std::sync::Arc<parking_lot::Mutex<CollectedInputs>>>,
 ) {
+    env.set_undefined_behavior(minijinja::UndefinedBehavior::SemiStrict);
+
     // Everything interpolated is quoted for the shell the command runs in
     // (the agent's, in a remote session); `| raw` opts out.
     env.set_auto_escape_callback(|_| minijinja::AutoEscape::Custom("shell"));
@@ -162,16 +206,23 @@ fn setup_template_env(
     env.add_filter(
         "shell_quote",
         move |value: minijinja::Value| -> Result<minijinja::Value, minijinja::Error> {
+            if value.is_undefined() {
+                return Ok(value);
+            }
             shell_render(flavor, &value).map(minijinja::Value::from_safe_string)
         },
     );
     env.add_filter(
         "raw",
         |value: minijinja::Value| -> Result<minijinja::Value, minijinja::Error> {
+            let value = present(value)?;
+            if value.is_undefined() {
+                return Ok(value);
+            }
             let text = if value.kind() == minijinja::value::ValueKind::Seq {
-                let words: Vec<String> = value.try_iter()?.map(|item| item.to_string()).collect();
+                let words: Vec<String> = items(&value)?.iter().map(ToString::to_string).collect();
                 words.join(" ")
-            } else if value.is_undefined() || value.is_none() {
+            } else if value.is_none() {
                 String::new()
             } else {
                 value.to_string()
@@ -187,7 +238,7 @@ fn setup_template_env(
         move |value: minijinja::Value,
               joiner: Option<String>|
               -> Result<minijinja::Value, minijinja::Error> {
-            let items: Vec<minijinja::Value> = value.try_iter()?.collect();
+            let items = items(&value)?;
             let joiner = joiner.unwrap_or_default();
             if !items.iter().any(minijinja::Value::is_safe) {
                 let text: Vec<String> = items.iter().map(ToString::to_string).collect();
@@ -342,6 +393,50 @@ fn build_template_context(
     (file_value, file_objects, dir, hostname, env_obj)
 }
 
+/// What a template can refer to, besides what it sets itself.
+#[derive(Debug)]
+struct Variables {
+    variables: minijinja::Value,
+    /// These are looked up after the variables, and only if not among them.
+    globals: std::collections::HashSet<String>,
+}
+
+impl minijinja::value::Object for Variables {
+    fn get_value(self: &std::sync::Arc<Self>, key: &minijinja::Value) -> Option<minijinja::Value> {
+        let name = key.as_str()?;
+        if self.globals.contains(name) {
+            return None;
+        }
+        if matches!(
+            name,
+            "dir" | "other_dir" | "file" | "files" | "hostname" | "env"
+        ) {
+            return self.variables.get_attr(name).ok();
+        }
+        // As for a file's attributes.
+        Some(
+            minijinja::Error::new(
+                minijinja::ErrorKind::UndefinedError,
+                format!("there is no `{name}`, only file, files, dir, other_dir, hostname and env"),
+            )
+            .into(),
+        )
+    }
+}
+
+/// Without what a command of one line has no use for: the kind of error, the
+/// template's name.
+fn template_error(e: minijinja::Error) -> Error {
+    let message = match e.detail() {
+        Some(detail) => detail.to_string(),
+        None => e.kind().to_string(),
+    };
+    Error::Custom(match e.line() {
+        Some(line) if line > 1 => format!("line {line}: {message}"),
+        _ => message,
+    })
+}
+
 /// Render a user command template with the given prompt/confirm responses.
 #[allow(clippy::too_many_arguments)]
 fn render_template(
@@ -373,9 +468,9 @@ fn render_template(
         },
     );
     env.add_template("cmd", template_str)
-        .map_err(|e| Error::Custom(format!("template error: {}", e)))?;
+        .map_err(template_error)?;
 
-    let template_ctx = minijinja::context! {
+    let variables = minijinja::context! {
         dir => dir,
         other_dir => other_dir.to_string(),
         file => file_value,
@@ -383,13 +478,21 @@ fn render_template(
         hostname => hostname,
         env => env_obj,
     };
+    let template_ctx = minijinja::Value::from_object(Variables {
+        variables,
+        globals: env.globals().map(|(name, _)| name.to_string()).collect(),
+    });
 
-    let tmpl = env
-        .get_template("cmd")
-        .map_err(|e| Error::Custom(format!("template error: {}", e)))?;
-    let rendered = tmpl
-        .render(&template_ctx)
-        .map_err(|e| Error::Custom(format!("template render error: {}", e)))?;
+    let tmpl = env.get_template("cmd").map_err(template_error)?;
+    let rendered = tmpl.render(&template_ctx).map_err(|e| {
+        if e.kind() == minijinja::ErrorKind::UndefinedError
+            && e.detail().is_none()
+            && effective_files.is_empty()
+        {
+            return Error::Custom("there is no file here for the command to use".to_string());
+        }
+        template_error(e)
+    })?;
 
     let inputs = std::sync::Arc::try_unwrap(collected)
         .unwrap_or_else(|arc| parking_lot::Mutex::new(arc.lock().clone()))
@@ -521,6 +624,11 @@ async fn execute_rendered(
     Ok(())
 }
 
+/// A shortcut may have run it: the error says which command it was.
+fn failed(title: &str, e: Error) -> Error {
+    Error::Custom(format!("Can't run {title}: {e}"))
+}
+
 // --- Tauri commands ---
 
 #[tauri::command]
@@ -551,7 +659,8 @@ pub async fn run_user_command(
         &|p| ctx.format_vfs_path(p),
         None,
         None,
-    )?;
+    )
+    .map_err(|e| failed(&uc.title, e))?;
 
     if !inputs.prompts.is_empty() || !inputs.confirms.is_empty() {
         // Need user input — open the input dialog
@@ -619,7 +728,8 @@ pub async fn execute_user_command(
         &|p| ctx.format_vfs_path(p),
         Some(&prompt_responses),
         Some(&confirm_responses),
-    )?;
+    )
+    .map_err(|e| failed(&uc.title, e))?;
 
     ctx.with_update(|gs| {
         gs.close_modal();
@@ -803,7 +913,77 @@ mod tests {
         );
         assert_eq!(posix("ls {{ '-la *.txt' | raw }}", &[]), "ls -la *.txt");
         assert_eq!(posix("ls {{ ['-l', '-a'] | raw }}", &[]), "ls -l -a");
-        assert_eq!(posix("echo [{{ nothing }}]", &[]), "echo []");
+        // Known to be nothing.
+        assert_eq!(posix("echo [{{ file.source }}]", &["a"]), "echo []");
+    }
+
+    #[test]
+    fn a_mistyped_value_is_an_error() {
+        let error = |t| {
+            let rendered = render(ShellFlavor::Posix, t, &["a b", "c"]);
+            rendered.unwrap_err().to_string()
+        };
+        for template in [
+            "rm -r {{ file.pth }}/",
+            "rm -r {{ dir ~ '/' ~ file.pth }}",
+            "rm -r {{ file.pth | raw }}/",
+            "rm -r {{ files | map(attribute='pth') }}",
+            "rm -r {{ files | map(attribute='pth') | join(' ') }}",
+            "rm -r {{ files | map(attribute='pth') | raw }}",
+            "rm -r {{ files | map(attribute='pth') | first }}",
+            "{% if file.pth %}rm{% endif %}",
+        ] {
+            let error = error(template);
+            assert!(
+                error.contains("a file has no `pth`, only name, path,") && !error.contains('<'),
+                "{template}: {error}"
+            );
+        }
+        for template in [
+            "rm -r {{ dri }}/",
+            "rm -r {{ dir ~ dri }}",
+            "{{ dri | raw }}",
+        ] {
+            let error = error(template);
+            assert!(error.contains("there is no `dri`"), "{template}: {error}");
+        }
+        assert!(error("{{ files[7] }}").contains("undefined"));
+    }
+
+    #[test]
+    fn a_command_can_do_without_a_file() {
+        let posix = |t| render(ShellFlavor::Posix, t, &[]);
+        assert_eq!(
+            posix("ls {% if file %}{{ file.name }}{% endif %}").unwrap(),
+            "ls "
+        );
+        let error = posix("cat {{ file.name }}").unwrap_err().to_string();
+        assert!(error.contains("there is no file here"), "{error}");
+    }
+
+    #[test]
+    fn what_a_template_defines_itself_is_known() {
+        let posix = |t| {
+            let rendered = render(ShellFlavor::Posix, t, &["a", "b"]);
+            rendered.unwrap_or_else(|e| panic!("{t}: {e}"))
+        };
+        for (template, expected) in [
+            ("{% if file %}{% set x = 'y' %}{% endif %}{{ x }}", "y"),
+            ("{% set x %}y{% endset %}{{ x | raw }}", "y"),
+            (
+                "{% for f in files %}{{ f.name }}{{ ',' if not loop.last }}{% endfor %}",
+                "a,b",
+            ),
+            (
+                "{% set ns = namespace(n=0) %}{% for i in range(3) %}{% set ns.n = i %}{% endfor %}{{ ns.n }}",
+                "2",
+            ),
+            ("{% macro q(v) %}[{{ v }}]{% endmacro %}{{ q('x') }}", "[x]"),
+            ("{% with x = 1 %}{{ x }}{% endwith %}", "1"),
+            ("{{ prompt('Name') }}{% do confirm('Sure?') %}", "''"),
+        ] {
+            assert_eq!(posix(template), expected, "{template}");
+        }
     }
 
     #[test]
