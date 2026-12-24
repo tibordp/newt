@@ -841,6 +841,21 @@ impl Vfs for LocalVfs {
         .await?
     }
 
+    #[cfg(any(target_os = "macos", windows))]
+    async fn get_property_sheet(&self, path: &Path) -> Result<super::PropertySheet, Error> {
+        let path = path.to_native();
+        tokio::task::spawn_blocking(move || super::local_flags::sheet(&path)).await?
+    }
+
+    #[cfg(any(target_os = "macos", windows))]
+    async fn apply_properties(
+        &self,
+        path: &Path,
+        change: &super::PropertyChange,
+    ) -> Result<(), Error> {
+        super::local_flags::apply(self, path, change).await
+    }
+
     async fn same_file(&self, a: &Path, b: &Path) -> Result<bool, Error> {
         let a = a.to_native();
         let b = b.to_native();

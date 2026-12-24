@@ -1,17 +1,21 @@
-import { useEffect, useId, useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import {
   type PropertyField,
   type PropertyGrant,
   type PropertyGrantee,
+  type PropertyGroup,
   type PropertyPatchOp,
   type PropertySheetState,
 } from "../../lib/bindings";
+import { useAfterGrace } from "../../lib/useAfterGrace";
+import { nextFlag, readFlag } from "./propertyFields";
+import { TriStateCheckbox } from "./TriStateCheckbox";
 import styles from "./Properties.module.scss";
 
 // Extended-properties section of the Properties dialog: renders a
-// generically-typed sheet (pushed via ModalDataKind.Properties.sheet)
-// and reports the accumulated patch ops upward. All edit state here is
-// ephemeral form state; the sheet itself comes from Rust.
+// generically-typed sheet (pushed via ModalDataKind.Properties.sheet).
+// All edit state here is ephemeral form state; the sheet itself comes from
+// Rust.
 
 type MapEditState = {
   edited: Record<string, string>;
@@ -53,13 +57,12 @@ function normalizeGrants(grants: PropertyGrant[]): PropertyGrant[] {
   return grants.filter((g) => granteeIdentifier(g.grantee).trim() !== "");
 }
 
-export function PropertySheetSection({
-  state,
-  onOpsChange,
-}: {
-  state: PropertySheetState;
-  onOpsChange: (ops: PropertyPatchOp[]) => void;
-}) {
+/// The edits to a sheet, and the patch they come to. A hook, as flags show
+/// apart from the rest of the sheet.
+export function useSheetEdits(state: PropertySheetState, recursive: boolean) {
+  const [flagEdits, setFlagEdits] = useState<Record<string, boolean | null>>(
+    {},
+  );
   const [textEdits, setTextEdits] = useState<Record<string, string>>({});
   const [choiceEdits, setChoiceEdits] = useState<Record<string, string>>({});
   const [mapEdits, setMapEdits] = useState<Record<string, MapEditState>>({});
@@ -68,20 +71,23 @@ export function PropertySheetSection({
   );
   const [nextRowId, setNextRowId] = useState(0);
 
-  const fields = useMemo(
-    () =>
-      state.status === "loaded"
-        ? state.sheet.groups.flatMap((g) => g.fields)
-        : [],
+  const groups = useMemo(
+    () => (state.status === "loaded" ? state.sheet.groups : []),
     [state],
   );
+  const fields = useMemo(() => groups.flatMap((g) => g.fields), [groups]);
 
   const ops = useMemo(() => {
     const ops: PropertyPatchOp[] = [];
     for (const field of fields) {
       if (!field.editable) continue;
       const v = field.value;
-      if (v.text || v.choice) {
+      if (v.flag) {
+        const value = readFlag(flagEdits[field.key], v.flag.value, recursive);
+        if (value !== null) {
+          ops.push({ key: field.key, op: { set_flag: { value } } });
+        }
+      } else if (v.text || v.choice) {
         const original = (v.text ?? v.choice).value;
         const edits = v.text ? textEdits : choiceEdits;
         const edit = edits[field.key];
@@ -114,14 +120,104 @@ export function PropertySheetSection({
       }
     }
     return ops;
-  }, [fields, textEdits, choiceEdits, mapEdits, grantEdits]);
+  }, [
+    fields,
+    recursive,
+    flagEdits,
+    textEdits,
+    choiceEdits,
+    mapEdits,
+    grantEdits,
+  ]);
 
-  useEffect(() => {
-    onOpsChange(ops);
-  }, [ops, onOpsChange]);
+  return {
+    groups,
+    ops,
+    editable: fields.some((f) => f.editable),
+    flagEdits,
+    setFlagEdits,
+    textEdits,
+    setTextEdits,
+    choiceEdits,
+    setChoiceEdits,
+    mapEdits,
+    setMapEdits,
+    grantEdits,
+    setGrantEdits,
+    allocRowId: () => {
+      setNextRowId(nextRowId + 1);
+      return nextRowId;
+    },
+  };
+}
 
-  if (state.status === "hidden") return null;
-  if (state.status === "loading") {
+type SheetEdits = ReturnType<typeof useSheetEdits>;
+
+const isFlags = (group: PropertyGroup) =>
+  group.fields.every((f) => f.value.flag);
+
+/// The sheet's flags, without those that are off and can't be turned on.
+export function flagGroups(edits: SheetEdits): PropertyGroup[] {
+  return edits.groups
+    .filter(isFlags)
+    .map((group) => ({
+      ...group,
+      fields: group.fields.filter(
+        (f) => f.editable || f.value.flag?.value !== false,
+      ),
+    }))
+    .filter((group) => group.fields.length > 0);
+}
+
+export function FlagGroup({
+  group,
+  edits,
+}: {
+  group: PropertyGroup;
+  edits: SheetEdits;
+}) {
+  const headerId = useId();
+  return (
+    <>
+      <div id={headerId} className={styles.permSectionHeader}>
+        {group.label}
+      </div>
+      <div className={styles.flags} role="group" aria-labelledby={headerId}>
+        {group.fields.map(({ key, label, value, editable }) => {
+          const original = value.flag!.value;
+          const edit = edits.flagEdits[key];
+          const current = edit === undefined ? original : edit;
+          return (
+            <label key={key} className={styles.flag}>
+              <TriStateCheckbox
+                checked={current}
+                disabled={!editable}
+                onChange={() =>
+                  edits.setFlagEdits((m) => ({
+                    ...m,
+                    [key]: nextFlag(original, current),
+                  }))
+                }
+              />
+              {label}
+            </label>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+/// The sheet other than its flags, and how reading it went.
+export function PropertySheetSection({
+  state,
+  edits,
+}: {
+  state: PropertySheetState;
+  edits: SheetEdits;
+}) {
+  const loading = useAfterGrace(state.status === "loading");
+  if (loading) {
     return <div className={styles.sheetStatus}>Loading properties…</div>;
   }
   if (state.status === "failed") {
@@ -131,35 +227,44 @@ export function PropertySheetSection({
       </div>
     );
   }
+  if (state.status !== "loaded") return null;
 
+  const { unreadable } = state.sheet;
   return (
     <>
-      {state.sheet.groups.map((group) => (
-        <div key={group.label}>
-          <div className={styles.permSectionHeader}>{group.label}</div>
-          {group.fields.map((field) => (
-            <FieldEditor
-              key={field.key}
-              field={field}
-              textEdits={textEdits}
-              setTextEdits={setTextEdits}
-              choiceEdits={choiceEdits}
-              setChoiceEdits={setChoiceEdits}
-              mapEdit={mapEdits[field.key] ?? EMPTY_MAP_EDIT}
-              setMapEdit={(s) => setMapEdits((m) => ({ ...m, [field.key]: s }))}
-              grantEdit={grantEdits[field.key]}
-              setGrantEdit={(g) =>
-                setGrantEdits((m) => ({ ...m, [field.key]: g }))
-              }
-              allocRowId={() => {
-                const id = nextRowId;
-                setNextRowId(id + 1);
-                return id;
-              }}
-            />
-          ))}
+      {edits.groups
+        .filter((group) => !isFlags(group))
+        .map((group) => (
+          <div key={group.label}>
+            <div className={styles.permSectionHeader}>{group.label}</div>
+            {group.fields.map((field) => (
+              <FieldEditor
+                key={field.key}
+                field={field}
+                textEdits={edits.textEdits}
+                setTextEdits={edits.setTextEdits}
+                choiceEdits={edits.choiceEdits}
+                setChoiceEdits={edits.setChoiceEdits}
+                mapEdit={edits.mapEdits[field.key] ?? EMPTY_MAP_EDIT}
+                setMapEdit={(s) =>
+                  edits.setMapEdits((m) => ({ ...m, [field.key]: s }))
+                }
+                grantEdit={edits.grantEdits[field.key]}
+                setGrantEdit={(g) =>
+                  edits.setGrantEdits((m) => ({ ...m, [field.key]: g }))
+                }
+                allocRowId={edits.allocRowId}
+              />
+            ))}
+          </div>
+        ))}
+      {unreadable > 0 && (
+        <div className={styles.sheetStatus}>
+          {unreadable === 1
+            ? "The properties of 1 item could not be read"
+            : `The properties of ${unreadable} items could not be read`}
         </div>
-      ))}
+      )}
     </>
   );
 }
@@ -399,7 +504,9 @@ function FieldEditor({
     );
   }
 
-  // Grants
+  // A group is flags throughout, or has none.
+  if (!v.grants) return null;
+  const { permission_choices } = v.grants;
   const original = v.grants.value;
   const grants = grantEdit ?? original;
 
@@ -488,10 +595,10 @@ function FieldEditor({
                   }
                 >
                   {/* Keep an out-of-vocabulary permission selectable. */}
-                  {!v.grants.permission_choices.includes(grant.permission) && (
+                  {!permission_choices.includes(grant.permission) && (
                     <option value={grant.permission}>{grant.permission}</option>
                   )}
-                  {v.grants.permission_choices.map((p) => (
+                  {permission_choices.map((p) => (
                     <option key={p} value={p}>
                       {p}
                     </option>
@@ -523,7 +630,7 @@ function FieldEditor({
                 ...grants,
                 {
                   grantee: makeGrantee("user", ""),
-                  permission: v.grants.permission_choices[0] ?? "",
+                  permission: permission_choices[0] ?? "",
                 },
               ])
             }

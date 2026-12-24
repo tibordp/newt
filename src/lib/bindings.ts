@@ -2625,22 +2625,26 @@ export type PropertyField = {
  */
 export type PropertyFieldValue = ({ text: {
 	value: string | null,
-} }) & { choice?: never; grants?: never; map?: never } | ({ choice: {
+} }) & { choice?: never; flag?: never; grants?: never; map?: never } | ({ choice: {
 	choices: string[],
 	value: string | null,
-} }) & { grants?: never; map?: never; text?: never } | 
+} }) & { flag?: never; grants?: never; map?: never; text?: never } | 
 /**
  *  String map (e.g. `x-amz-meta-*`). A `None` entry value = key
  *  present on only part of the selection, or with differing values.
  */
 ({ map: {
 	entries: { [key in string]: string | null },
-} }) & { choice?: never; grants?: never; text?: never } | 
+} }) & { choice?: never; flag?: never; grants?: never; text?: never } | 
+/**  An on/off flag. */
+({ flag: {
+	value: boolean | null,
+} }) & { choice?: never; grants?: never; map?: never; text?: never } | 
 /**  Access-grant list, compared whole across a selection. */
 ({ grants: {
 	permission_choices: string[],
 	value: PropertyGrant[] | null,
-} }) & { choice?: never; map?: never; text?: never };
+} }) & { choice?: never; flag?: never; map?: never; text?: never };
 
 export type PropertyGrant = {
 	grantee: PropertyGrantee,
@@ -2682,22 +2686,23 @@ export type PropertySheet = {
 	 *  in place, which may be slow on large ones).
 	 */
 	apply_hint: string | null,
+	/**
+	 *  How many of the selection's files couldn't be read. Every value is
+	 *  mixed when there are any.
+	 */
+	unreadable: number,
 };
 
-/**
- *  Extended-properties section of the Properties dialog. The sheet is
- *  fetched after the dialog opens (open-then-fill): the modal starts in
- *  `Loading` and a spawned task patches it to `Loaded`/`Failed` once the
- *  per-file sheets have been fetched and folded. `Hidden` when the VFS
- *  has no extended properties.
- */
+/**  `Hidden` when the VFS has no extended properties. */
 export type PropertySheetState = { status: "hidden" } | { status: "loading" } | { status: "loaded"; sheet: PropertySheet } | { status: "failed"; error: string };
 
 export type PropertyValuePatch = 
 /**  Text/Choice: set the value. */
 ({ set: {
 	value: string,
-} }) & { map_patch?: never; replace_grants?: never } | 
+} }) & { map_patch?: never; replace_grants?: never; set_flag?: never } | ({ set_flag: {
+	value: boolean,
+} }) & { map_patch?: never; replace_grants?: never; set?: never } | 
 /**
  *  Map: per-key set/delete applied over each file's existing map.
  *  "Replace the whole map" is expressible as deletes for dropped keys
@@ -2706,11 +2711,11 @@ export type PropertyValuePatch =
 ({ map_patch: {
 	set: { [key in string]: string },
 	delete: string[],
-} }) & { replace_grants?: never; set?: never } | 
+} }) & { replace_grants?: never; set?: never; set_flag?: never } | 
 /**  Grants: whole-list replace (no per-grant merge semantics). */
 ({ replace_grants: {
 	grants: PropertyGrant[],
-} }) & { map_patch?: never; set?: never };
+} }) & { map_patch?: never; set?: never; set_flag?: never };
 
 export type QuickOpenHit = {
 	/**  `/`-separated, relative to the root. */

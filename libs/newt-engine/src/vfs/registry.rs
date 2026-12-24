@@ -328,10 +328,16 @@ impl Filesystem for VfsRegistryFs {
         ))
     }
 
-    async fn get_property_sheet(&self, path: VfsPath) -> Result<PropertySheet, Error> {
-        let path = self.registry.dereference(&path).await;
-        let (vfs, local_path) = self.registry.resolve(&path)?;
-        vfs.get_property_sheet(&local_path).await
+    async fn fold_property_sheets(
+        &self,
+        vfs_id: VfsId,
+        paths: Vec<PathBuf>,
+    ) -> Result<PropertySheet, Error> {
+        let vfs = self
+            .registry
+            .get(vfs_id)
+            .ok_or_else(|| Error::custom(format!("unknown VFS id: {}", vfs_id)))?;
+        vfs.fold_property_sheets(&paths).await
     }
 
     async fn read_range(
@@ -495,6 +501,7 @@ mod tests {
                 streams: NamedStreams::Ntfs,
                 sets_created: true,
                 copies_xattrs: true,
+                has_flags: true,
             },
             reach: Reach::Local,
         };

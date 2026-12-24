@@ -46,7 +46,7 @@ pub const API_READ_RANGE: Api = Api(301);
 pub const API_READ_FILE: Api = Api(302);
 pub const API_WRITE_FILE: Api = Api(303);
 pub const API_FIND_IN_FILE: Api = Api(304);
-pub const API_GET_PROPERTY_SHEET: Api = Api(305);
+pub const API_FOLD_PROPERTY_SHEETS: Api = Api(305);
 // Filesystem-level positioned-read handles — same open/read/close shape as
 // the API_VFS_* triple, addressed by VfsPath instead of an in-VFS path.
 pub const API_OPEN_READ_AT: Api = Api(306);
@@ -118,6 +118,8 @@ pub const API_VFS_LIST_RECURSIVE: Api = Api(642);
 pub const API_VFS_EXCHANGE: Api = Api(644);
 pub const API_VFS_IS_PACKAGE: Api = Api(645);
 pub const API_VFS_ROOTS: Api = Api(646);
+pub const API_VFS_FOLD_PROPERTY_SHEETS: Api = Api(648);
+pub const API_VFS_APPLY_PROPERTIES: Api = Api(649);
 /// The served filesystem's descriptor: a mount-only agent's report of what it
 /// serves, asked once at mount.
 pub const API_VFS_DESCRIPTOR: Api = Api(647);
@@ -237,11 +239,9 @@ impl Dispatcher for FilesystemDispatcher {
                 let path: VfsPath = decode(&req[..]);
                 encode(&self.filesystem.resolve_link(path).await)
             }
-            API_GET_PROPERTY_SHEET => {
-                let path: VfsPath = decode(&req[..]);
-                let ret = self.filesystem.get_property_sheet(path).await;
-
-                encode(&ret)
+            API_FOLD_PROPERTY_SHEETS => {
+                let (vfs_id, paths): (VfsId, Vec<newt_common::path::PathBuf>) = decode(&req[..]);
+                encode(&self.filesystem.fold_property_sheets(vfs_id, paths).await)
             }
             API_READ_RANGE => {
                 let (path, offset, length): (VfsPath, u64, u64) = decode(&req[..]);

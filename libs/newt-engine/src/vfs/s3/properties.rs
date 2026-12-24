@@ -238,6 +238,7 @@ impl S3Vfs {
                 "Metadata changes rewrite the object in place; this can be slow for large objects."
                     .to_string(),
             ),
+            unreadable: 0,
         })
     }
 

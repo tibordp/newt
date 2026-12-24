@@ -7,8 +7,8 @@ use newt_common::path::Path;
 use newt_rpc::{Communicator, StreamId, StreamReceiver, StreamSender};
 
 use super::{
-    NativeFs, NativeFsDescriptor, Reach, Vfs, VfsAsyncWriter, VfsDescriptor, VfsMetadata,
-    VfsSpaceInfo,
+    NativeFs, NativeFsDescriptor, PropertyChange, PropertySheet, Reach, Vfs, VfsAsyncWriter,
+    VfsDescriptor, VfsMetadata, VfsSpaceInfo,
 };
 use newt_common::path::PathBuf;
 
@@ -298,6 +298,25 @@ impl Vfs for RemoteVfs {
             .invoke(
                 crate::api::API_VFS_WRITE_ATTRIBUTE,
                 &(path.to_owned(), property),
+            )
+            .await?
+    }
+
+    async fn get_property_sheet(&self, path: &Path) -> Result<PropertySheet, Error> {
+        self.fold_property_sheets(&[path.to_owned()]).await
+    }
+
+    async fn fold_property_sheets(&self, paths: &[PathBuf]) -> Result<PropertySheet, Error> {
+        self.communicator
+            .invoke(crate::api::API_VFS_FOLD_PROPERTY_SHEETS, &paths)
+            .await?
+    }
+
+    async fn apply_properties(&self, path: &Path, change: &PropertyChange) -> Result<(), Error> {
+        self.communicator
+            .invoke(
+                crate::api::API_VFS_APPLY_PROPERTIES,
+                &(path.to_owned(), change),
             )
             .await?
     }

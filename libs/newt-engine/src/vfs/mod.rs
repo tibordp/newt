@@ -10,6 +10,8 @@ mod fsevents;
 pub mod gitignore;
 pub mod local;
 pub(crate) mod local_attributes;
+#[cfg(any(target_os = "macos", windows))]
+mod local_flags;
 pub mod mount;
 pub mod native_fs;
 pub mod origin;
@@ -48,7 +50,7 @@ pub use progress::{
 };
 pub use properties::{
     PropertyChange, PropertyField, PropertyFieldValue, PropertyGrant, PropertyGrantee,
-    PropertyGroup, PropertyPatch, PropertyPatchOp, PropertySheet, PropertyValuePatch, fold_sheets,
+    PropertyGroup, PropertyPatch, PropertyPatchOp, PropertySheet, PropertyValuePatch, SheetFold,
 };
 pub use registry::{EncodedDescriptor, VfsRegistry, VfsRegistryFs, VfsType, vfs_type, vfs_types};
 pub use remote::RemoteVfs;
@@ -58,6 +60,8 @@ pub use sftp::SftpVfs;
 pub use volume::{RootInfo, VolumeInfo, VolumeKind};
 
 use std::time::SystemTime;
+
+use futures::StreamExt;
 
 use serde::{Deserialize, Serialize};
 
@@ -860,11 +864,27 @@ pub trait Vfs: Send + Sync {
     }
 
     // --- Extended properties ---
-    // A VFS with a sheet overrides both of these and
-    // `VfsDescriptor::has_extended_properties`.
+    // A VFS with a sheet overrides `get_property_sheet`, `apply_properties`
+    // and `VfsDescriptor::has_extended_properties`.
     async fn get_property_sheet(&self, path: &Path) -> Result<PropertySheet, Error> {
         let _ = path;
         Err(Error::not_supported())
+    }
+
+    /// The sheets of `paths` folded into one, by the side that has the
+    /// files: a selection costs one call, however large.
+    async fn fold_property_sheets(
+        &self,
+        paths: &[newt_common::path::PathBuf],
+    ) -> Result<PropertySheet, Error> {
+        const CONCURRENCY: usize = 8;
+        let sheets: Vec<_> = paths.iter().map(|p| self.get_property_sheet(p)).collect();
+        let mut sheets = futures::stream::iter(sheets).buffered(CONCURRENCY);
+        let mut fold = SheetFold::default();
+        while let Some(sheet) = sheets.next().await {
+            fold.add(sheet);
+        }
+        fold.finish()
     }
 
     /// Applies `change` to `path` itself, never to a symlink's target.

@@ -8,7 +8,7 @@
 
 .infoSection {
   flex: 1;
-  min-width: 200px;
+  min-width: 230px;
 }
 
 .permSection {
@@ -147,6 +147,27 @@
     padding: var(--space-1) var(--space-4);
     font-size: 1.1em;
     letter-spacing: 0.1em;
+  }
+}
+
+// -- Flags --
+
+.flags {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: var(--space-2) var(--space-5);
+}
+
+.flag {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+
+  &:has(input:disabled) {
+    color: var(--color-fg-muted);
+    cursor: default;
   }
 }
 

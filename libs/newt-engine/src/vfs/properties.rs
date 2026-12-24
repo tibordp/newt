@@ -28,6 +28,9 @@ pub struct PropertySheet {
     /// Shown next to the apply button (e.g. S3: applying rewrites objects
     /// in place, which may be slow on large ones).
     pub apply_hint: Option<String>,
+    /// How many of the selection's files couldn't be read. Every value is
+    /// mixed when there are any.
+    pub unreadable: u32,
 }
 
 impl PropertySheet {
@@ -71,6 +74,10 @@ pub enum PropertyFieldValue {
     /// present on only part of the selection, or with differing values.
     Map {
         entries: BTreeMap<String, Option<String>>,
+    },
+    /// An on/off flag.
+    Flag {
+        value: Option<bool>,
     },
     /// Access-grant list, compared whole across a selection.
     Grants {
@@ -128,7 +135,12 @@ pub struct PropertyPatchOp {
 #[serde(rename_all = "snake_case")]
 pub enum PropertyValuePatch {
     /// Text/Choice: set the value.
-    Set { value: String },
+    Set {
+        value: String,
+    },
+    SetFlag {
+        value: bool,
+    },
     /// Map: per-key set/delete applied over each file's existing map.
     /// "Replace the whole map" is expressible as deletes for dropped keys
     /// — merge is the only primitive.
@@ -137,7 +149,9 @@ pub enum PropertyValuePatch {
         delete: Vec<String>,
     },
     /// Grants: whole-list replace (no per-grant merge semantics).
-    ReplaceGrants { grants: Vec<PropertyGrant> },
+    ReplaceGrants {
+        grants: Vec<PropertyGrant>,
+    },
 }
 
 /// Everything the Properties dialog changes about a file. The filesystem
@@ -222,139 +236,127 @@ pub async fn apply_fixed_part<V: Vfs + ?Sized>(
 // Folding — merge per-path sheets into one multi-selection sheet
 // ---------------------------------------------------------------------------
 
-/// Fold per-path sheets into a single sheet for a multi-selection.
+/// Folds a selection's sheets into one, as they come in.
+///
 /// Structure (groups/fields) is intersected by key across all sheets;
-/// per-kind value fold: equal → shown, differing → `None` (indeterminate).
-/// Maps fold per key over the union of keys. Grant lists are compared
-/// whole. A field is editable only if editable in every sheet.
-pub fn fold_sheets(sheets: &[PropertySheet]) -> PropertySheet {
-    let Some((first, rest)) = sheets.split_first() else {
-        return PropertySheet::default();
-    };
-    if rest.is_empty() {
-        return first.clone();
-    }
+/// per-kind value fold: equal → shown, differing → `None` (mixed). Maps
+/// fold per key over the union of keys. Grant lists are compared whole. A
+/// field is editable only if editable in every sheet.
+#[derive(Default)]
+pub struct SheetFold {
+    folded: Option<PropertySheet>,
+    unreadable: u32,
+    error: Option<Error>,
+}
 
-    let find = |sheet: &PropertySheet, group: &str, key: &str| -> Option<PropertyField> {
-        sheet
-            .groups
-            .iter()
-            .find(|g| g.label == group)
-            .and_then(|g| g.fields.iter().find(|f| f.key == key))
-            .cloned()
-    };
-
-    let mut groups = Vec::new();
-    for group in &first.groups {
-        let mut fields = Vec::new();
-        for field in &group.fields {
-            let others: Option<Vec<PropertyField>> = rest
-                .iter()
-                .map(|s| find(s, &group.label, &field.key))
-                .collect();
-            // Field missing (or of a different kind) in any sheet → drop it.
-            let Some(others) = others else { continue };
-            if let Some(folded) = fold_field(field, &others) {
-                fields.push(folded);
+impl SheetFold {
+    pub fn add(&mut self, sheet: Result<PropertySheet, Error>) {
+        match sheet {
+            Ok(sheet) => {
+                self.folded = Some(match self.folded.take() {
+                    Some(folded) => fold_pair(folded, sheet),
+                    None => sheet,
+                });
+            }
+            Err(e) => {
+                self.unreadable += 1;
+                self.error = Some(e);
             }
         }
-        if !fields.is_empty() {
-            groups.push(PropertyGroup {
-                label: group.label.clone(),
-                fields,
-            });
-        }
     }
 
-    PropertySheet {
-        groups,
-        apply_hint: first.apply_hint.clone(),
+    /// An error only if no file could be read.
+    pub fn finish(self) -> Result<PropertySheet, Error> {
+        let mut sheet = match (self.folded, self.error) {
+            (Some(sheet), _) => sheet,
+            (None, Some(e)) => return Err(e),
+            (None, None) => return Ok(PropertySheet::default()),
+        };
+        sheet.unreadable = self.unreadable;
+        if self.unreadable > 0 {
+            for field in sheet.groups.iter_mut().flat_map(|g| &mut g.fields) {
+                field.value.make_mixed();
+            }
+        }
+        Ok(sheet)
     }
 }
 
-fn fold_field(first: &PropertyField, others: &[PropertyField]) -> Option<PropertyField> {
-    let value = match &first.value {
-        PropertyFieldValue::Text { value } => {
-            let mut folded = value.clone();
-            for other in others {
-                let PropertyFieldValue::Text { value: v } = &other.value else {
-                    return None;
-                };
-                if *v != folded {
-                    folded = None;
-                }
-            }
-            PropertyFieldValue::Text { value: folded }
+impl PropertyFieldValue {
+    fn make_mixed(&mut self) {
+        match self {
+            Self::Text { value } | Self::Choice { value, .. } => *value = None,
+            Self::Flag { value } => *value = None,
+            Self::Map { entries } => entries.values_mut().for_each(|v| *v = None),
+            Self::Grants { value, .. } => *value = None,
         }
-        PropertyFieldValue::Choice { choices, value } => {
-            let mut folded = value.clone();
-            for other in others {
-                let PropertyFieldValue::Choice { value: v, .. } = &other.value else {
-                    return None;
-                };
-                if *v != folded {
-                    folded = None;
-                }
-            }
-            PropertyFieldValue::Choice {
-                choices: choices.clone(),
-                value: folded,
-            }
-        }
-        PropertyFieldValue::Map { entries } => {
-            let mut folded: BTreeMap<String, Option<String>> = entries.clone();
-            for other in others {
-                let PropertyFieldValue::Map { entries: e } = &other.value else {
-                    return None;
-                };
-                for (k, v) in e {
-                    match folded.get(k) {
-                        Some(existing) if existing == v => {}
-                        Some(_) => {
-                            folded.insert(k.clone(), None);
-                        }
-                        // Key absent so far → present on only part of the
-                        // selection → indeterminate.
-                        None => {
-                            folded.insert(k.clone(), None);
-                        }
-                    }
-                }
-                // Keys we hold that this sheet lacks are partial too.
-                for k in folded.keys().cloned().collect::<Vec<_>>() {
-                    if !e.contains_key(&k) {
-                        folded.insert(k, None);
-                    }
-                }
-            }
-            PropertyFieldValue::Map { entries: folded }
-        }
-        PropertyFieldValue::Grants {
-            permission_choices,
-            value,
-        } => {
-            let mut folded = value.clone();
-            for other in others {
-                let PropertyFieldValue::Grants { value: v, .. } = &other.value else {
-                    return None;
-                };
-                if *v != folded {
-                    folded = None;
-                }
-            }
-            PropertyFieldValue::Grants {
-                permission_choices: permission_choices.clone(),
-                value: folded,
-            }
-        }
-    };
+    }
+}
 
+fn fold_pair(folded: PropertySheet, mut other: PropertySheet) -> PropertySheet {
+    let mut take = |label: &str, key: &str| -> Option<PropertyField> {
+        let group = other.groups.iter_mut().find(|g| g.label == label)?;
+        let at = group.fields.iter().position(|f| f.key == key)?;
+        Some(group.fields.swap_remove(at))
+    };
+    let mut groups = folded.groups;
+    for group in &mut groups {
+        let label = &group.label;
+        // A field missing from either sheet, or of another kind there, is
+        // dropped.
+        group.fields = std::mem::take(&mut group.fields)
+            .into_iter()
+            .filter_map(|field| {
+                let other = take(label, &field.key)?;
+                fold_field(field, other)
+            })
+            .collect();
+    }
+    groups.retain(|g| !g.fields.is_empty());
+    PropertySheet { groups, ..folded }
+}
+
+fn same<T: PartialEq>(a: Option<T>, b: Option<T>) -> Option<T> {
+    if a == b { a } else { None }
+}
+
+fn fold_field(field: PropertyField, other: PropertyField) -> Option<PropertyField> {
+    use PropertyFieldValue::*;
+    let value = match (field.value, other.value) {
+        (Text { value: a }, Text { value: b }) => Text { value: same(a, b) },
+        (Choice { choices, value: a }, Choice { value: b, .. }) => Choice {
+            choices,
+            value: same(a, b),
+        },
+        (Flag { value: a }, Flag { value: b }) => Flag { value: same(a, b) },
+        (Map { entries: mut a }, Map { entries: b }) => {
+            // On only one side: on part of the selection.
+            for (key, value) in &mut a {
+                if b.get(key) != Some(value) {
+                    *value = None;
+                }
+            }
+            for key in b.into_keys() {
+                a.entry(key).or_insert(None);
+            }
+            Map { entries: a }
+        }
+        (
+            Grants {
+                permission_choices,
+                value: a,
+            },
+            Grants { value: b, .. },
+        ) => Grants {
+            permission_choices,
+            value: same(a, b),
+        },
+        _ => return None,
+    };
     Some(PropertyField {
-        key: first.key.clone(),
-        label: first.label.clone(),
         value,
-        editable: first.editable && others.iter().all(|f| f.editable),
-        write_only: first.write_only,
+        editable: field.editable && other.editable,
+        ..field
     })
 }
 
@@ -408,8 +410,65 @@ mod tests {
                 label: "G".to_string(),
                 fields,
             }],
-            apply_hint: None,
+            ..Default::default()
         }
+    }
+
+    fn fold_sheets(sheets: &[PropertySheet]) -> PropertySheet {
+        let mut fold = SheetFold::default();
+        for sheet in sheets {
+            fold.add(Ok(sheet.clone()));
+        }
+        fold.finish().unwrap()
+    }
+
+    fn flag_field(key: &str, value: bool) -> PropertyField {
+        PropertyField {
+            value: PropertyFieldValue::Flag { value: Some(value) },
+            ..text_field(key, "")
+        }
+    }
+
+    fn flags(sheet: &PropertySheet) -> Vec<Option<bool>> {
+        sheet.groups[0]
+            .fields
+            .iter()
+            .map(|f| match f.value {
+                PropertyFieldValue::Flag { value } => value,
+                _ => panic!("expected a flag"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn fold_flags() {
+        let of = |a, b, c| {
+            sheet(vec![
+                flag_field("a", a),
+                flag_field("b", b),
+                flag_field("c", c),
+            ])
+        };
+        // Mixed stays mixed, whatever comes after.
+        let folded = fold_sheets(&[
+            of(true, false, true),
+            of(true, false, false),
+            of(true, false, true),
+        ]);
+        assert_eq!(flags(&folded), [Some(true), Some(false), None]);
+    }
+
+    #[test]
+    fn an_unreadable_file_makes_every_value_mixed() {
+        let mut fold = SheetFold::default();
+        fold.add(Ok(sheet(vec![flag_field("a", true)])));
+        fold.add(Err(Error::custom("denied")));
+        let folded = fold.finish().unwrap();
+        assert_eq!((flags(&folded), folded.unreadable), (vec![None], 1));
+
+        let mut fold = SheetFold::default();
+        fold.add(Err(Error::custom("denied")));
+        assert_eq!(fold.finish().unwrap_err().message, "denied");
     }
 
     #[test]
@@ -444,6 +503,16 @@ mod tests {
         assert_eq!(entries["k1"], Some("v".to_string()));
         assert_eq!(entries["k2"], None);
         assert_eq!(entries["k3"], None);
+
+        // A key only the last file has.
+        let folded = fold_sheets(&[
+            sheet(vec![map_field("m", &[])]),
+            sheet(vec![map_field("m", &[("k", "v")])]),
+        ]);
+        let PropertyFieldValue::Map { entries } = &folded.groups[0].fields[0].value else {
+            panic!("expected map");
+        };
+        assert_eq!(entries["k"], None);
     }
 
     #[test]

@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { parseUserGroup, readField } from "./propertyFields";
+import {
+  parseUserGroup,
+  nextFlag,
+  readField,
+  readFlag,
+} from "./propertyFields";
 
 const unchanged = { value: null, invalid: false };
 const read = (edit: string | null, recursive = false, byName = true) =>
@@ -31,5 +36,26 @@ describe("readField", () => {
   it("refuses names where only numbers can be set", () => {
     expect(read("root", false, false)).toEqual({ value: null, invalid: true });
     expect(read("33", false, false).value).toEqual({ id: 33 });
+  });
+});
+
+describe("flags", () => {
+  it("toggle, and pass through leaving alone only where files differ", () => {
+    expect(nextFlag(false, false)).toBe(true);
+    expect(nextFlag(false, true)).toBe(false);
+    const cycle = [null, true, false, null] as const;
+    for (let i = 0; i < 3; i++) {
+      expect(nextFlag(null, cycle[i])).toBe(cycle[i + 1]);
+    }
+  });
+
+  it("ask for a change only when there is one", () => {
+    expect(readFlag(undefined, true, true)).toBe(null);
+    expect(readFlag(null, null, true)).toBe(null);
+    expect(readFlag(true, null, false)).toBe(true);
+    expect(readFlag(false, true, false)).toBe(false);
+    // The folder's own value, chosen again for what is in it.
+    expect(readFlag(false, false, false)).toBe(null);
+    expect(readFlag(false, false, true)).toBe(false);
   });
 });

@@ -9,7 +9,7 @@ use crate::find::{SearchMatch, SearchPattern};
 use crate::vfs::properties::PropertySheet;
 use crate::vfs::{File, FileChunk, FileList, FsStats, RootInfo, VfsRandomReader};
 use newt_common::Error;
-use newt_common::path::{VfsId, VfsPath};
+use newt_common::path::{PathBuf, VfsId, VfsPath};
 use newt_rpc::Communicator;
 
 /// Channel capacity for streaming file-list batches back to the UI.
@@ -70,12 +70,17 @@ pub trait Filesystem: Send + Sync {
     /// way its filesystem resolves them — where following it lands.
     async fn resolve_link(&self, path: VfsPath) -> Result<VfsPath, Error>;
 
-    /// Per-VFS extras beyond `File` (S3 ACLs, user metadata) for
-    /// the Properties dialog. Tolerated exception to the data-plane
+    /// Per-VFS extras beyond `File` (flags, S3 ACLs, user metadata) for
+    /// the Properties dialog, of `paths` in one VFS as one folded sheet
+    /// (see `Vfs::fold_property_sheets`). Tolerated exception to the data-plane
     /// membership test — it lives here because it needs the same
     /// session-side resolution and there is no better surface for a
     /// single verb.
-    async fn get_property_sheet(&self, path: VfsPath) -> Result<PropertySheet, Error>;
+    async fn fold_property_sheets(
+        &self,
+        vfs_id: VfsId,
+        paths: Vec<PathBuf>,
+    ) -> Result<PropertySheet, Error>;
 
     async fn read_range(&self, path: VfsPath, offset: u64, length: u64)
     -> Result<FileChunk, Error>;
@@ -207,13 +212,14 @@ impl Filesystem for Remote {
             .await?
     }
 
-    async fn get_property_sheet(&self, path: VfsPath) -> Result<PropertySheet, Error> {
-        let ret: Result<PropertySheet, Error> = self
-            .communicator
-            .invoke(crate::api::API_GET_PROPERTY_SHEET, &path)
-            .await?;
-
-        Ok(ret?)
+    async fn fold_property_sheets(
+        &self,
+        vfs_id: VfsId,
+        paths: Vec<PathBuf>,
+    ) -> Result<PropertySheet, Error> {
+        self.communicator
+            .invoke(crate::api::API_FOLD_PROPERTY_SHEETS, &(vfs_id, paths))
+            .await?
     }
 
     async fn read_range(

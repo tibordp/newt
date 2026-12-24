@@ -76,9 +76,10 @@ impl Filesystem for EndlessListing {
         Err(Error::not_supported())
     }
 
-    async fn get_property_sheet(
+    async fn fold_property_sheets(
         &self,
-        _path: VfsPath,
+        _vfs_id: VfsId,
+        _paths: Vec<newt_common::path::PathBuf>,
     ) -> Result<crate::vfs::properties::PropertySheet, Error> {
         Err(Error::not_supported())
     }

@@ -209,6 +209,14 @@ impl Dispatcher for VfsDispatcher {
                     decode(&req[..]);
                 encode(&self.vfs.write_attribute(&path, &property).await)
             }
+            super::API_VFS_FOLD_PROPERTY_SHEETS => {
+                let paths: Vec<PathBuf> = decode(&req[..]);
+                encode(&self.vfs.fold_property_sheets(&paths).await)
+            }
+            super::API_VFS_APPLY_PROPERTIES => {
+                let (path, change): (PathBuf, crate::vfs::PropertyChange) = decode(&req[..]);
+                encode(&self.vfs.apply_properties(&path, &change).await)
+            }
             super::API_VFS_RESOLVE_LINK => {
                 let path: PathBuf = decode(&req[..]);
                 encode(&self.vfs.resolve_link(&path).await)

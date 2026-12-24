@@ -3,7 +3,6 @@ import {
   commands,
   type FolderSizeSummary,
   type FsStats,
-  type PropertyPatchOp,
   type SharedTime,
   type UserGroup,
 } from "../../lib/bindings";
@@ -16,7 +15,13 @@ import { useLocale } from "../../lib/locale";
 import { formatBytes, useSizeUnits } from "../../lib/size";
 import type { SizeUnits } from "../../lib/bindings";
 import { CommonDialogProps, ModalDataOf } from "./ModalContent";
-import { PropertySheetSection } from "./PropertySheetSection";
+import {
+  FlagGroup,
+  flagGroups,
+  PropertySheetSection,
+  useSheetEdits,
+} from "./PropertySheetSection";
+import { TriStateCheckbox } from "./TriStateCheckbox";
 import {
   DialogShell,
   DialogHeader,
@@ -69,19 +74,15 @@ const SPECIAL_BITS = [
   { label: "Sticky", bit: 0o1000 },
 ];
 
-// Tri-state: a bit can be "set", "clear", or "indeterminate" (mixed).
-// We track this with two masks: modeSet (bits forced ON) and modeClear (bits forced OFF).
-// A bit in neither mask is indeterminate.
-type TriState = "checked" | "unchecked" | "indeterminate";
-
+// Two masks: bits forced on, and bits forced off. One in neither is mixed.
 function getBitState(
   modeSet: number,
   modeClear: number,
   bit: number,
-): TriState {
-  if (modeSet & bit) return "checked";
-  if (modeClear & bit) return "unchecked";
-  return "indeterminate";
+): boolean | null {
+  if (modeSet & bit) return true;
+  if (modeClear & bit) return false;
+  return null;
 }
 
 function cycleBit(
@@ -91,35 +92,13 @@ function cycleBit(
 ): [number, number] {
   // Cycle: checked → unchecked → indeterminate → checked.
   const state = getBitState(modeSet, modeClear, bit);
-  if (state === "checked") {
+  if (state === true) {
     return [modeSet & ~bit, modeClear | bit];
-  } else if (state === "unchecked") {
+  } else if (state === false) {
     return [modeSet & ~bit, modeClear & ~bit];
   } else {
     return [modeSet | bit, modeClear & ~bit];
   }
-}
-
-function TriStateCheckbox({
-  state,
-  onChange,
-  label,
-}: {
-  state: TriState;
-  onChange: () => void;
-  label?: string;
-}) {
-  return (
-    <input
-      type="checkbox"
-      aria-label={label}
-      checked={state === "checked"}
-      ref={(el) => {
-        if (el) el.indeterminate = state === "indeterminate";
-      }}
-      onChange={onChange}
-    />
-  );
 }
 
 function PermissionEditor({
@@ -152,7 +131,7 @@ function PermissionEditor({
           {bits.map((bit, i) => (
             <div key={bit} className={styles.permCell}>
               <TriStateCheckbox
-                state={getBitState(modeSet, modeClear, bit)}
+                checked={getBitState(modeSet, modeClear, bit)}
                 onChange={() => toggle(bit)}
                 label={`${PERM_CLASSES[i]} ${label.toLowerCase()}`}
               />
@@ -164,7 +143,7 @@ function PermissionEditor({
         {SPECIAL_BITS.map(({ label, bit }) => (
           <label key={bit} className={styles.specialBitLabel}>
             <TriStateCheckbox
-              state={getBitState(modeSet, modeClear, bit)}
+              checked={getBitState(modeSet, modeClear, bit)}
               onChange={() => toggle(bit)}
             />
             {label}
@@ -381,7 +360,6 @@ export default function Properties({
   const [modeClear, setModeClear] = useState(initialModeClear);
   const [recursive, setRecursive] = useState(false);
   const [crossMountPoints, setCrossMountPoints] = useState(false);
-  const [sheetOps, setSheetOps] = useState<PropertyPatchOp[]>([]);
   const [ownerEdit, setOwnerEdit] = useState<string | null>(null);
   const [groupEdit, setGroupEdit] = useState<string | null>(null);
   const [timeEdits, setTimeEdits] = useState<Record<TimeField, string | null>>({
@@ -389,6 +367,9 @@ export default function Properties({
     accessed: null,
     created: null,
   });
+  const sheetEdits = useSheetEdits(sheet, recursive);
+  const sheetOps = sheetEdits.ops;
+  const flags = flagGroups(sheetEdits);
   const preferences = usePreferences();
   const locale = useLocale();
   const units = useSizeUnits();
@@ -425,6 +406,12 @@ export default function Properties({
     (field) => can_set_metadata && (field !== "created" || can_set_created),
   );
   const canEdit = canEditMode || editableTimes.length > 0;
+  const flagSection = flags.map((group) => (
+    <FlagGroup key={group.label} group={group} edits={sheetEdits} />
+  ));
+  // In the shorter column, so the dialog keeps its height as they come in.
+  const flagsOnLeft = canEditMode;
+  const rightColumn = canEdit || flags.length > 0;
 
   const timeInput = useMemo(
     () => dateTimeInput(dateFormat, timeFormat, locale),
@@ -498,9 +485,7 @@ export default function Properties({
 
   const typeLabel = symlink ? "Symbolic link" : is_dir ? "Directory" : "File";
 
-  const sheetEditable =
-    sheet.status === "loaded" &&
-    sheet.sheet.groups.some((g) => g.fields.some((f) => f.editable));
+  const sheetEditable = sheetEdits.editable;
   const applyHint =
     sheet.status === "loaded" && sheetOps.length > 0
       ? sheet.sheet.apply_hint
@@ -519,7 +504,7 @@ export default function Properties({
         }
       />
       <DialogBody>
-        <div className={canEdit ? styles.columns : undefined}>
+        <div className={rightColumn ? styles.columns : undefined}>
           <div
             className={`${styles.infoSection} ${folder_size ? styles.withFolderSize : ""}`}
           >
@@ -607,9 +592,10 @@ export default function Properties({
             {fs_stats && (
               <VolumeSection fsStats={fs_stats} units={units} locale={locale} />
             )}
+            {flagsOnLeft && flagSection}
           </div>
 
-          {canEdit && (
+          {rightColumn && (
             <div className={styles.permSection}>
               {canEditMode && (
                 <>
@@ -713,11 +699,13 @@ export default function Properties({
                   )}
                 </>
               )}
+
+              {!flagsOnLeft && flagSection}
             </div>
           )}
         </div>
 
-        <PropertySheetSection state={sheet} onOpsChange={setSheetOps} />
+        <PropertySheetSection state={sheet} edits={sheetEdits} />
       </DialogBody>
       <DialogFooter
         onCancel={cancel}

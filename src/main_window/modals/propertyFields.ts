@@ -29,3 +29,23 @@ export function readField<T>(
   const value = parse(text);
   return { value, invalid: value === null };
 }
+
+/// What a click makes of a flag showing `current`. One the files differ on
+/// goes through "leave each as it is" (null) as well.
+export function nextFlag(
+  original: boolean | null,
+  current: boolean | null,
+): boolean | null {
+  if (original !== null) return !current;
+  return current === null ? true : current ? false : null;
+}
+
+/// What a flag asks for, null for no change; as `readField` has it, the
+/// value shown, chosen again, changes only what is below it.
+export function readFlag(
+  edit: boolean | null | undefined,
+  original: boolean | null,
+  recursive: boolean,
+): boolean | null {
+  return edit == null || (edit === original && !recursive) ? null : edit;
+}

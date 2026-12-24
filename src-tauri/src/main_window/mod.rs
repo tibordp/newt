@@ -5,6 +5,7 @@ pub mod folder_size;
 #[cfg(target_os = "macos")]
 pub mod menu;
 pub mod pane;
+pub mod property_sheet;
 pub mod quick_open;
 pub mod session;
 #[cfg(windows)]
@@ -594,24 +595,6 @@ pub struct ArchiveDialogDefaults {
     pub zstd_level: i32,
 }
 
-/// Extended-properties section of the Properties dialog. The sheet is
-/// fetched after the dialog opens (open-then-fill): the modal starts in
-/// `Loading` and a spawned task patches it to `Loaded`/`Failed` once the
-/// per-file sheets have been fetched and folded. `Hidden` when the VFS
-/// has no extended properties.
-#[derive(Clone, serde::Serialize, specta::Type)]
-#[serde(tag = "status", rename_all = "snake_case")]
-pub enum PropertySheetState {
-    Hidden,
-    Loading,
-    Loaded {
-        sheet: newt_engine::vfs::PropertySheet,
-    },
-    Failed {
-        error: String,
-    },
-}
-
 /// The Associations row the Settings dialog opens at.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, specta::Type)]
 pub struct AssociationFocus {
@@ -696,7 +679,7 @@ pub enum ModalDataKind {
         can_set_created: bool,
         /// `File::changed`.
         changed: Option<SharedTime>,
-        sheet: PropertySheetState,
+        sheet: property_sheet::PropertySheetState,
         /// Volume stats + classification. `Some` only for a volume root
         /// (DirectoryProperties at a root, or the RootProperties dialog).
         fs_stats: Option<newt_engine::vfs::FsStats>,

@@ -322,14 +322,17 @@ use macos::{read as acl_read, write as acl_write};
 #[cfg(windows)]
 use windows::{read as acl_read, write as acl_write};
 
+/// `path` as Win32 calls take it.
+#[cfg(windows)]
+pub(super) fn wide(path: &std::path::Path) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    path.as_os_str().encode_wide().chain(Some(0)).collect()
+}
+
 #[cfg(windows)]
 mod windows {
     use super::*;
-    use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::{Foundation::*, Security::*, Storage::FileSystem::*};
-    fn wide(path: &std::path::Path) -> Vec<u16> {
-        path.as_os_str().encode_wide().chain(Some(0)).collect()
-    }
     pub(super) fn read_owner(path: &std::path::Path, group: bool) -> Result<Attribute, Error> {
         if std::fs::symlink_metadata(path)?.is_symlink() {
             return Err(Error::not_supported());

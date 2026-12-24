@@ -13,10 +13,11 @@ use crate::common::Error;
 use crate::main_window::batch_rename::{BatchRenameFilter, BatchRenameSession};
 use crate::main_window::folder_size::{FolderSize, SizeScope};
 use crate::main_window::pane::{FilterMode, is_folder};
+use crate::main_window::property_sheet::{PropertySheetState, SheetFetch};
 use crate::main_window::quick_open::QuickOpenRun;
 use crate::main_window::{
-    MainWindowContext, ModalContext, ModalData, ModalDataKind, PaneHandle, PropertySheetState,
-    SharedTime, VfsTarget, VfsTargetKind,
+    MainWindowContext, ModalContext, ModalData, ModalDataKind, PaneHandle, SharedTime, VfsTarget,
+    VfsTargetKind,
 };
 
 /// Every dialog the host can open. Serialized as snake_case so the frontend
@@ -139,10 +140,6 @@ pub async fn dialog(
     } else {
         None
     };
-    // Set when a Properties modal wants its extended-property sheet
-    // fetched after opening (open-then-fill): (modal paths — the write
-    // guard, sheet paths — the file entries to actually fetch).
-    let mut sheet_fetch: Option<(Vec<VfsPath>, Vec<VfsPath>)> = None;
     // Set when a SelectVfs modal wants per-target free space fetched
     // after opening: the volume path to stat for each target.
     let mut free_space_fetch: Option<Vec<VfsPath>> = None;
@@ -203,8 +200,13 @@ pub async fn dialog(
                         .as_ref()
                         .is_some_and(|d| d.has_extended_properties() && d.can_stat_directories())
                     {
-                        sheet_fetch = Some((vec![target.clone()], vec![target.clone()]));
-                        PropertySheetState::Loading
+                        PropertySheetState::Loading {
+                            fetch: SheetFetch::start(
+                                &ctx,
+                                target.vfs_id,
+                                vec![target.path.clone()],
+                            )?,
+                        }
                     } else {
                         PropertySheetState::Hidden
                     };
@@ -450,22 +452,23 @@ pub async fn dialog(
                     // prefix apply keeps working.
                     let sheet = match sheet_descriptor {
                         Some(d) if d.has_extended_properties() => {
-                            let sheet_paths: Vec<VfsPath> = if d.can_stat_directories() {
-                                paths.clone()
+                            let sheet_paths: Vec<_> = if d.can_stat_directories() {
+                                paths.iter().map(|p| p.path.clone()).collect()
                             } else {
                                 keys.iter()
                                     .zip(paths.iter())
                                     .filter_map(|(key, p)| {
                                         let f = view_files.iter().find(|f| f.key() == key)?;
-                                        (!f.is_dir).then(|| p.clone())
+                                        (!f.is_dir).then(|| p.path.clone())
                                     })
                                     .collect()
                             };
                             if sheet_paths.is_empty() {
                                 PropertySheetState::Hidden
                             } else {
-                                sheet_fetch = Some((paths.clone(), sheet_paths));
-                                PropertySheetState::Loading
+                                PropertySheetState::Loading {
+                                    fetch: SheetFetch::start(&ctx, paths[0].vfs_id, sheet_paths)?,
+                                }
                             }
                         }
                         _ => PropertySheetState::Hidden,
@@ -805,9 +808,6 @@ pub async fn dialog(
         Ok(())
     })?;
 
-    if let Some((modal_paths, sheet_paths)) = sheet_fetch {
-        spawn_property_sheet_fetch(&ctx, modal_paths, sheet_paths);
-    }
     if let Some(queries) = free_space_fetch {
         spawn_free_space_fetch(&ctx, queries);
     }
@@ -1005,69 +1005,6 @@ fn spawn_volume_fill(
         });
         spawn_free_space_fetch(&ctx, added);
     });
-}
-
-/// Fetch per-file property sheets for an open Properties modal, fold
-/// them, and patch the modal state (open-then-fill). The write is
-/// guarded on the modal still being the same Properties instance — the
-/// user may have closed it (or opened another) while the fetch ran.
-fn spawn_property_sheet_fetch(
-    ctx: &MainWindowContext,
-    modal_paths: Vec<VfsPath>,
-    sheet_paths: Vec<VfsPath>,
-) {
-    let ctx = ctx.clone();
-    tauri::async_runtime::spawn(async move {
-        let state = match fetch_folded_sheet(&ctx, &sheet_paths).await {
-            Ok(sheet) => PropertySheetState::Loaded { sheet },
-            Err(e) => PropertySheetState::Failed {
-                error: e.to_string(),
-            },
-        };
-        let _ = ctx.with_update(|gs| {
-            let mut modal = gs.modal.0.write();
-            if let Some(ModalData {
-                kind:
-                    ModalDataKind::Properties {
-                        paths: current_paths,
-                        sheet,
-                        ..
-                    },
-                ..
-            }) = modal.as_mut()
-                && *current_paths == modal_paths
-            {
-                *sheet = state;
-            }
-            Ok(())
-        });
-    });
-}
-
-async fn fetch_folded_sheet(
-    ctx: &MainWindowContext,
-    paths: &[VfsPath],
-) -> Result<newt_engine::vfs::PropertySheet, Error> {
-    const CONCURRENCY: usize = 8;
-
-    let reader = ctx.fs()?;
-    let mut iter = paths.iter().cloned();
-    let mut join_set = tokio::task::JoinSet::new();
-    for path in iter.by_ref().take(CONCURRENCY) {
-        let reader = reader.clone();
-        join_set.spawn(async move { reader.get_property_sheet(path).await });
-    }
-
-    let mut sheets = Vec::with_capacity(paths.len());
-    while let Some(res) = join_set.join_next().await {
-        sheets.push(res.map_err(|e| Error::Custom(e.to_string()))??);
-        if let Some(path) = iter.next() {
-            let reader = reader.clone();
-            join_set.spawn(async move { reader.get_property_sheet(path).await });
-        }
-    }
-
-    Ok(newt_engine::vfs::fold_sheets(&sheets))
 }
 
 // ---------------------------------------------------------------------------

@@ -12,10 +12,8 @@ Design: `design_docs/done/DESIGN_SHELL_INTEGRATION.md`.
 
 Design: `design_docs/done/DESIGN_AGENT_VFS_MOUNTS.md`, `design_docs/done/DESIGN_ENRICHERS_AND_RESOURCES.md`.
 
-- Hairpin `get_property_sheet` — the one path-targeted `Filesystem` verb still not diverted. Gated on `NativeFsDescriptor::has_extended_properties()` (false today, and `RemoteVfs` doesn't remote the verb), i.e. it needs the "local property sheets in a remote session" feature, not just a hairpin arm.
 - WSL is the one transport still bootstrapped non-login, so its agent never sources `~/.profile` and starts with a barer `PATH` than a `wsl.exe` shell would. It can't just take `-lc` like SSH: `WslLaunch` execs the agent directly with no handshake, so RPC starts on the first byte of stdout and any profile that prints a banner would corrupt the stream. Give WSL the same `NEWT:` handshake as `SpawnSpec::Bootstrap` (which skips non-`NEWT:` lines precisely to absorb login-shell chatter), then enable `login_shell` for it.
 - Agent-VFS pane mounts aren't enriched (enrichment is session-level; the sub-agent's `--serve-vfs` mode has no enricher dispatcher). Needs per-VFS enricher routing, the way `Vfs` verbs remote, if it proves wanted.
-- `Vfs`-level remoting of the property-sheet verbs (`API_VFS_*` constants + `RemoteVfs`/`VfsDispatcher` arms) — deferred until `LocalVfs` grows a sheet (xattrs); nothing crosses that layer today. (Design: `design_docs/done/DESIGN_VFS_PROPERTY_SHEETS.md`.)
 
 ## Platform locations (hot paths, promoted)
 
@@ -107,7 +105,7 @@ Release engineering:
 Correctness and UX:
 
 - Huge directories: sync commands do O(n) work on the main thread shared by all windows, and a streaming listing is re-cloned and re-sorted every 100 ms under the view-state lock.
-- Properties: Windows has no attribute editor. Superseded by the Properties rework: show everything Newt can tell about a file, folder or volume and edit everything but contents, in tabs, with folder size from the du enricher. Design: `design_docs/DESIGN_PROPERTIES_DIALOG.md`.
+- Properties: extended attributes, streams, tags, ACLs, Linux file flags and volume details aren't shown. They come in tabs. Design: `design_docs/DESIGN_PROPERTIES_DIALOG.md`, phases 5 and 6.
 - Bidi formatting characters show as U+FFFD in the file list, the path bar, Delete, Copy/Move, Properties and operation prompts, but not yet in the window title (set from Rust), Rename, Quick View, the viewer and editor, or palettes.
 
 

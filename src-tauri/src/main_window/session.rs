@@ -605,11 +605,16 @@ impl Filesystem for HairpinFs {
         }
     }
 
-    async fn get_property_sheet(
+    async fn fold_property_sheets(
         &self,
-        path: VfsPath,
+        vfs_id: VfsId,
+        paths: Vec<newt_common::path::PathBuf>,
     ) -> Result<newt_engine::vfs::PropertySheet, newt_common::Error> {
-        self.inner.get_property_sheet(path).await
+        if vfs_id == self.remote_vfs_id {
+            self.local_fs.fold_property_sheets(VfsId::ROOT, paths).await
+        } else {
+            self.inner.fold_property_sheets(vfs_id, paths).await
+        }
     }
 
     async fn read_range(
