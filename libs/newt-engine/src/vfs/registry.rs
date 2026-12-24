@@ -501,7 +501,6 @@ mod tests {
                 streams: NamedStreams::Ntfs,
                 sets_created: true,
                 copies_xattrs: true,
-                has_flags: true,
             },
             reach: Reach::Local,
         };

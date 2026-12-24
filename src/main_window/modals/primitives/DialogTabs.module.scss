@@ -20,3 +20,13 @@
   composes: tab;
   @include dlg.tab-active;
 }
+
+.edited {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: var(--space-3);
+  border-radius: 50%;
+  background: var(--color-accent);
+  vertical-align: middle;
+}

@@ -29,9 +29,6 @@ pub struct NativeFs {
     /// keeps them only when asked, and there they are mostly security labels
     /// not to copy blindly; Windows has no user extended attributes to read.
     pub copies_xattrs: bool,
-    /// Whether files have flags beyond their mode, which make up their
-    /// property sheet: Windows's attributes, macOS's `chflags`.
-    pub has_flags: bool,
 }
 
 impl NativeFs {
@@ -42,7 +39,6 @@ impl NativeFs {
             streams: NamedStreams::host(),
             sets_created: cfg!(any(target_os = "macos", windows)),
             copies_xattrs: cfg!(target_os = "macos"),
-            has_flags: cfg!(any(target_os = "macos", windows)),
         }
     }
 }
@@ -161,8 +157,8 @@ impl VfsDescriptor for NativeFsDescriptor {
     fn can_set_owner_by_name(&self) -> bool {
         self.fs.style == PathStyle::Unix
     }
-    fn has_extended_properties(&self) -> bool {
-        self.fs.has_flags
+    fn property_tabs(&self) -> &'static [&'static str] {
+        super::local_sheet::TABS
     }
     fn can_remove(&self) -> bool {
         true

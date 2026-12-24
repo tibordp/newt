@@ -191,8 +191,8 @@ impl VfsDescriptor for S3VfsDescriptor {
     fn can_set_metadata(&self) -> bool {
         false
     }
-    fn has_extended_properties(&self) -> bool {
-        true
+    fn property_tabs(&self) -> &'static [&'static str] {
+        &[properties::TAB]
     }
     fn can_remove(&self) -> bool {
         true

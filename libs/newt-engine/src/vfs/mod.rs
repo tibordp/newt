@@ -10,8 +10,7 @@ mod fsevents;
 pub mod gitignore;
 pub mod local;
 pub(crate) mod local_attributes;
-#[cfg(any(target_os = "macos", windows))]
-mod local_flags;
+mod local_sheet;
 pub mod mount;
 pub mod native_fs;
 pub mod origin;
@@ -50,7 +49,8 @@ pub use progress::{
 };
 pub use properties::{
     PropertyChange, PropertyField, PropertyFieldValue, PropertyGrant, PropertyGrantee,
-    PropertyGroup, PropertyPatch, PropertyPatchOp, PropertySheet, PropertyValuePatch, SheetFold,
+    PropertyGroup, PropertyPatch, PropertyPatchOp, PropertyRow, PropertySheet, PropertyTag,
+    PropertyValuePatch, RowValue, SheetFold, TagColor,
 };
 pub use registry::{EncodedDescriptor, VfsRegistry, VfsRegistryFs, VfsType, vfs_type, vfs_types};
 pub use remote::RemoteVfs;
@@ -252,13 +252,12 @@ pub trait VfsDescriptor: EncodeDescriptor + Send + Sync + std::fmt::Debug {
         false
     }
 
-    /// Whether this VFS serves a property sheet (`Vfs::get_property_sheet`
-    /// / `apply_properties`) — per-VFS extras beyond `VfsMetadata`, e.g.
-    /// S3 ACLs and user metadata. Gates the sheet section in the
-    /// Properties dialog (and the fetch, so VFSes without sheets pay
-    /// nothing).
-    fn has_extended_properties(&self) -> bool {
-        false
+    /// The tabs a file's property sheet adds to the Properties dialog
+    /// (`PropertyGroup::tab`); empty for a VFS without a sheet. Known
+    /// before the sheet is read, so that no tab comes or goes in an open
+    /// dialog.
+    fn property_tabs(&self) -> &'static [&'static str] {
+        &[]
     }
 
     // --- Same-VFS fast paths ---
@@ -865,7 +864,7 @@ pub trait Vfs: Send + Sync {
 
     // --- Extended properties ---
     // A VFS with a sheet overrides `get_property_sheet`, `apply_properties`
-    // and `VfsDescriptor::has_extended_properties`.
+    // and `VfsDescriptor::property_tabs`.
     async fn get_property_sheet(&self, path: &Path) -> Result<PropertySheet, Error> {
         let _ = path;
         Err(Error::not_supported())

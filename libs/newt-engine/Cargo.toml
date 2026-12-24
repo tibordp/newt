@@ -112,6 +112,7 @@ plist = "1"
 objc2-foundation = { version = "0.3", default-features = false, features = [
     "std",
     "FoundationErrors",
+    "NSArray",
     "NSError",
     "NSFileManager",
     "NSString",

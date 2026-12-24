@@ -41,6 +41,9 @@ impl PropertySheet {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 pub struct PropertyGroup {
+    /// The tab it goes in, one of `VfsDescriptor::property_tabs`. `None`
+    /// puts it beside the metadata every file has.
+    pub tab: Option<String>,
     pub label: String,
     pub fields: Vec<PropertyField>,
 }
@@ -70,10 +73,17 @@ pub enum PropertyFieldValue {
         choices: Vec<String>,
         value: Option<String>,
     },
-    /// String map (e.g. `x-amz-meta-*`). A `None` entry value = key
-    /// present on only part of the selection, or with differing values.
-    Map {
-        entries: BTreeMap<String, Option<String>>,
+    /// Named rows, as many as the file has (`x-amz-meta-*`, extended
+    /// attributes).
+    List {
+        rows: Vec<PropertyRow>,
+        /// Shown where a new row's name is typed; `None` where rows can't
+        /// be added.
+        add: Option<String>,
+    },
+    /// Names, some with a color. Patched as a list whose values are empty.
+    Tags {
+        tags: Vec<PropertyTag>,
     },
     /// An on/off flag.
     Flag {
@@ -84,6 +94,59 @@ pub enum PropertyFieldValue {
         permission_choices: Vec<String>,
         value: Option<Vec<PropertyGrant>>,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct PropertyRow {
+    /// What a patch calls it.
+    pub key: String,
+    pub label: String,
+    /// `None`: on only part of the selection, or with differing values.
+    pub value: Option<RowValue>,
+    /// Of a text.
+    pub editable: bool,
+    pub removable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum RowValue {
+    Text(String),
+    /// Milliseconds since the Unix epoch.
+    Time(i64),
+    /// In bytes.
+    Size(u64),
+    /// What has no better reading: how it starts, and its whole size.
+    Binary {
+        head: Vec<u8>,
+        size: u64,
+    },
+}
+
+impl From<String> for RowValue {
+    fn from(text: String) -> Self {
+        Self::Text(text)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct PropertyTag {
+    pub name: String,
+    pub color: Option<TagColor>,
+    /// Whether all of the selection has it.
+    pub on_all: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum TagColor {
+    Gray,
+    Green,
+    Purple,
+    Blue,
+    Yellow,
+    Red,
+    Orange,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -141,10 +204,9 @@ pub enum PropertyValuePatch {
     SetFlag {
         value: bool,
     },
-    /// Map: per-key set/delete applied over each file's existing map.
-    /// "Replace the whole map" is expressible as deletes for dropped keys
-    /// — merge is the only primitive.
-    MapPatch {
+    /// List: rows to set and delete by key, over each file's own.
+    /// Deleting one a file doesn't have is no error.
+    ListPatch {
         set: BTreeMap<String, String>,
         delete: Vec<String>,
     },
@@ -239,8 +301,8 @@ pub async fn apply_fixed_part<V: Vfs + ?Sized>(
 /// Folds a selection's sheets into one, as they come in.
 ///
 /// Structure (groups/fields) is intersected by key across all sheets;
-/// per-kind value fold: equal → shown, differing → `None` (mixed). Maps
-/// fold per key over the union of keys. Grant lists are compared whole. A
+/// per-kind value fold: equal → shown, differing → `None` (mixed). Lists
+/// fold per row over the union of rows. Grant lists are compared whole. A
 /// field is editable only if editable in every sheet.
 #[derive(Default)]
 pub struct SheetFold {
@@ -287,7 +349,8 @@ impl PropertyFieldValue {
         match self {
             Self::Text { value } | Self::Choice { value, .. } => *value = None,
             Self::Flag { value } => *value = None,
-            Self::Map { entries } => entries.values_mut().for_each(|v| *v = None),
+            Self::List { rows, .. } => rows.iter_mut().for_each(|r| r.value = None),
+            Self::Tags { tags } => tags.iter_mut().for_each(|t| t.on_all = false),
             Self::Grants { value, .. } => *value = None,
         }
     }
@@ -320,6 +383,45 @@ fn same<T: PartialEq>(a: Option<T>, b: Option<T>) -> Option<T> {
     if a == b { a } else { None }
 }
 
+fn fold_rows(mut rows: Vec<PropertyRow>, mut other: Vec<PropertyRow>) -> Vec<PropertyRow> {
+    for row in &mut rows {
+        match other.iter().position(|o| o.key == row.key) {
+            Some(at) => {
+                let o = other.remove(at);
+                row.value = same(row.value.take(), o.value);
+                row.editable &= o.editable;
+                row.removable &= o.removable;
+            }
+            // On part of the selection.
+            None => row.value = None,
+        }
+    }
+    rows.extend(
+        other
+            .into_iter()
+            .map(|row| PropertyRow { value: None, ..row }),
+    );
+    rows
+}
+
+fn fold_tags(mut tags: Vec<PropertyTag>, mut other: Vec<PropertyTag>) -> Vec<PropertyTag> {
+    for tag in &mut tags {
+        match other.iter().position(|o| o.name == tag.name) {
+            Some(at) => {
+                let o = other.remove(at);
+                tag.color = same(tag.color, o.color);
+                tag.on_all &= o.on_all;
+            }
+            None => tag.on_all = false,
+        }
+    }
+    tags.extend(other.into_iter().map(|tag| PropertyTag {
+        on_all: false,
+        ..tag
+    }));
+    tags
+}
+
 fn fold_field(field: PropertyField, other: PropertyField) -> Option<PropertyField> {
     use PropertyFieldValue::*;
     let value = match (field.value, other.value) {
@@ -329,18 +431,19 @@ fn fold_field(field: PropertyField, other: PropertyField) -> Option<PropertyFiel
             value: same(a, b),
         },
         (Flag { value: a }, Flag { value: b }) => Flag { value: same(a, b) },
-        (Map { entries: mut a }, Map { entries: b }) => {
-            // On only one side: on part of the selection.
-            for (key, value) in &mut a {
-                if b.get(key) != Some(value) {
-                    *value = None;
-                }
-            }
-            for key in b.into_keys() {
-                a.entry(key).or_insert(None);
-            }
-            Map { entries: a }
-        }
+        (
+            List { rows, add: a },
+            List {
+                rows: other,
+                add: b,
+            },
+        ) => List {
+            rows: fold_rows(rows, other),
+            add: if a == b { a } else { None },
+        },
+        (Tags { tags }, Tags { tags: other }) => Tags {
+            tags: fold_tags(tags, other),
+        },
         (
             Grants {
                 permission_choices,
@@ -389,15 +492,22 @@ mod tests {
         }
     }
 
-    fn map_field(key: &str, entries: &[(&str, &str)]) -> PropertyField {
+    fn list_field(key: &str, rows: &[(&str, &str)]) -> PropertyField {
         PropertyField {
             key: key.to_string(),
             label: key.to_string(),
-            value: PropertyFieldValue::Map {
-                entries: entries
+            value: PropertyFieldValue::List {
+                rows: rows
                     .iter()
-                    .map(|(k, v)| (k.to_string(), Some(v.to_string())))
+                    .map(|(key, value)| PropertyRow {
+                        key: key.to_string(),
+                        label: key.to_string(),
+                        value: Some(value.to_string().into()),
+                        editable: true,
+                        removable: true,
+                    })
                     .collect(),
+                add: Some("key".to_string()),
             },
             editable: true,
             write_only: false,
@@ -407,6 +517,7 @@ mod tests {
     fn sheet(fields: Vec<PropertyField>) -> PropertySheet {
         PropertySheet {
             groups: vec![PropertyGroup {
+                tab: None,
                 label: "G".to_string(),
                 fields,
             }],
@@ -488,31 +599,82 @@ mod tests {
     }
 
     #[test]
-    fn fold_map_per_key() {
-        let folded = fold_sheets(&[
-            sheet(vec![map_field(
-                "m",
-                &[("k1", "v"), ("k2", "x"), ("k3", "v")],
-            )]),
-            sheet(vec![map_field("m", &[("k1", "v"), ("k2", "y")])]),
-        ]);
-        let PropertyFieldValue::Map { entries } = &folded.groups[0].fields[0].value else {
-            panic!("expected map");
+    fn a_list_folds_per_row() {
+        let rows = |sheet: PropertySheet| match &sheet.groups[0].fields[0].value {
+            PropertyFieldValue::List { rows, .. } => rows
+                .iter()
+                .map(|r| (r.key.clone(), r.value.clone()))
+                .collect::<Vec<_>>(),
+            _ => panic!("expected a list"),
         };
-        // Same everywhere → value; differing → None; partial → None.
-        assert_eq!(entries["k1"], Some("v".to_string()));
-        assert_eq!(entries["k2"], None);
-        assert_eq!(entries["k3"], None);
+        let row =
+            |key: &str, value: Option<&str>| (key.to_string(), value.map(|v| v.to_string().into()));
 
-        // A key only the last file has.
         let folded = fold_sheets(&[
-            sheet(vec![map_field("m", &[])]),
-            sheet(vec![map_field("m", &[("k", "v")])]),
+            sheet(vec![list_field(
+                "m",
+                &[("same", "v"), ("differs", "x"), ("first", "v")],
+            )]),
+            sheet(vec![list_field(
+                "m",
+                &[("last", "v"), ("differs", "y"), ("same", "v")],
+            )]),
         ]);
-        let PropertyFieldValue::Map { entries } = &folded.groups[0].fields[0].value else {
-            panic!("expected map");
+        assert_eq!(
+            rows(folded),
+            [
+                row("same", Some("v")),
+                row("differs", None),
+                row("first", None),
+                row("last", None)
+            ]
+        );
+    }
+
+    #[test]
+    fn a_tag_folds_to_whether_all_have_it() {
+        let tags = |names: &[(&str, Option<TagColor>)]| {
+            let mut field = list_field("t", &[]);
+            let tags = names.iter().map(|(name, color)| PropertyTag {
+                name: name.to_string(),
+                color: *color,
+                on_all: true,
+            });
+            field.value = PropertyFieldValue::Tags {
+                tags: tags.collect(),
+            };
+            sheet(vec![field])
         };
-        assert_eq!(entries["k"], None);
+        let red = Some(TagColor::Red);
+        let folded = fold_sheets(&[
+            tags(&[("a", red), ("b", None)]),
+            tags(&[("c", red), ("a", red)]),
+        ]);
+        let PropertyFieldValue::Tags { tags } = &folded.groups[0].fields[0].value else {
+            panic!("expected tags");
+        };
+        let tags: Vec<_> = tags
+            .iter()
+            .map(|t| (t.name.as_str(), t.color, t.on_all))
+            .collect();
+        assert_eq!(
+            tags,
+            [("a", red, true), ("b", None, false), ("c", red, false)]
+        );
+    }
+
+    #[test]
+    fn a_row_is_editable_where_every_file_lets_it_be() {
+        let mut fixed = list_field("m", &[("k", "v")]);
+        let PropertyFieldValue::List { rows, add, .. } = &mut fixed.value else {
+            unreachable!()
+        };
+        (rows[0].editable, rows[0].removable, *add) = (false, false, None);
+        let folded = fold_sheets(&[
+            sheet(vec![list_field("m", &[("k", "v")])]),
+            sheet(vec![fixed.clone()]),
+        ]);
+        assert_eq!(folded.groups[0].fields[0].value, fixed.value);
     }
 
     #[test]

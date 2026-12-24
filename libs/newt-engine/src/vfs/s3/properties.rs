@@ -1,17 +1,18 @@
 //! The S3 property sheet: ACL ↔ `PropertyGrant` mapping, user metadata,
-//! storage class and system headers — the crate's only `PropertySheet`
-//! producer.
+//! storage class and system headers.
 
 use log::debug;
 
 use crate::vfs::properties::{
     PropertyField, PropertyFieldValue, PropertyGrant, PropertyGrantee, PropertyGroup,
-    PropertyPatch, PropertySheet, PropertyValuePatch, text_field,
+    PropertyPatch, PropertyRow, PropertySheet, PropertyValuePatch, text_field,
 };
 use newt_common::Error;
 use newt_common::path::Path;
 
 use super::{S3Vfs, local_err, sdk_err};
+
+pub(super) const TAB: &str = "S3";
 
 pub(super) fn grant_from_s3(grant: &aws_sdk_s3::types::Grant) -> Option<PropertyGrant> {
     use aws_sdk_s3::types::Type;
@@ -131,57 +132,69 @@ impl S3Vfs {
             .await
             .map_err(sdk_err)?;
 
-        let meta_entries = head
-            .metadata()
-            .map(|m| {
-                m.iter()
-                    .map(|(k, v)| (k.clone(), Some(v.clone())))
-                    .collect()
+        let mut metadata: Vec<_> = head.metadata().into_iter().flatten().collect();
+        metadata.sort();
+        let metadata = metadata
+            .into_iter()
+            .map(|(name, value)| PropertyRow {
+                key: name.clone(),
+                label: name.clone(),
+                value: Some(value.clone().into()),
+                editable: true,
+                removable: true,
             })
-            .unwrap_or_default();
+            .collect();
         // HeadObject omits the storage class for STANDARD objects.
         let storage_class = head
             .storage_class()
             .map(|s| s.as_str().to_string())
             .unwrap_or_else(|| StorageClass::Standard.as_str().to_string());
 
-        let mut groups = vec![PropertyGroup {
-            label: "S3 metadata".to_string(),
-            fields: vec![
-                PropertyField {
+        let mut groups = vec![
+            PropertyGroup {
+                tab: Some(TAB.to_string()),
+                label: "Metadata".to_string(),
+                fields: vec![
+                    PropertyField {
+                        key: "s3.storage_class".to_string(),
+                        label: "Storage class".to_string(),
+                        value: PropertyFieldValue::Choice {
+                            choices: StorageClass::values()
+                                .iter()
+                                .map(|s| s.to_string())
+                                .collect(),
+                            value: Some(storage_class),
+                        },
+                        editable: true,
+                        write_only: false,
+                    },
+                    text_field(
+                        "s3.content_type",
+                        "Content-Type",
+                        head.content_type().unwrap_or_default(),
+                    ),
+                    text_field(
+                        "s3.cache_control",
+                        "Cache-Control",
+                        head.cache_control().unwrap_or_default(),
+                    ),
+                ],
+            },
+            PropertyGroup {
+                tab: Some(TAB.to_string()),
+                label: "User metadata".to_string(),
+                fields: vec![PropertyField {
                     key: "s3.meta".to_string(),
-                    label: "User metadata".to_string(),
-                    value: PropertyFieldValue::Map {
-                        entries: meta_entries,
+                    label: String::new(),
+                    value: PropertyFieldValue::List {
+                        rows: metadata,
+                        add: Some("key".to_string()),
                     },
                     editable: true,
                     write_only: false,
-                },
-                PropertyField {
-                    key: "s3.storage_class".to_string(),
-                    label: "Storage class".to_string(),
-                    value: PropertyFieldValue::Choice {
-                        choices: StorageClass::values()
-                            .iter()
-                            .map(|s| s.to_string())
-                            .collect(),
-                        value: Some(storage_class),
-                    },
-                    editable: true,
-                    write_only: false,
-                },
-                text_field(
-                    "s3.content_type",
-                    "Content-Type",
-                    head.content_type().unwrap_or_default(),
-                ),
-                text_field(
-                    "s3.cache_control",
-                    "Cache-Control",
-                    head.cache_control().unwrap_or_default(),
-                ),
-            ],
-        }];
+                }],
+            },
+        ];
 
         // ACL read requires a separate permission (s3:GetObjectAcl) —
         // degrade to a metadata-only sheet rather than failing outright.
@@ -196,11 +209,12 @@ impl S3Vfs {
                 let grants: Vec<PropertyGrant> =
                     acl.grants().iter().filter_map(grant_from_s3).collect();
                 groups.push(PropertyGroup {
-                    label: "S3 access control".to_string(),
+                    tab: Some(TAB.to_string()),
+                    label: "Access control".to_string(),
                     fields: vec![
                         PropertyField {
                             key: "s3.acl.grants".to_string(),
-                            label: "Grants".to_string(),
+                            label: String::new(),
                             value: PropertyFieldValue::Grants {
                                 permission_choices: Permission::values()
                                     .iter()
@@ -265,7 +279,7 @@ impl S3Vfs {
 
         for op in &patch.ops {
             match (op.key.as_str(), &op.op) {
-                ("s3.meta", PropertyValuePatch::MapPatch { set, delete }) => {
+                ("s3.meta", PropertyValuePatch::ListPatch { set, delete }) => {
                     meta_patch = Some((set, delete));
                 }
                 ("s3.content_type", PropertyValuePatch::Set { value }) => {

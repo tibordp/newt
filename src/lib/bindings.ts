@@ -500,6 +500,7 @@ export const commands = {
 	cmdQuickOpen: (paneHandle: PaneHandle, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("cmd_quick_open", { paneHandle }, options)),
 	/**  Calculate the size of the folders the open Properties dialog is about. */
 	calculateFolderSize: (options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("calculate_folder_size", undefined, options)),
+	showSecurityPage: (options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("show_security_page", undefined, options)),
 	/**  The Go to File palette's query changed. */
 	quickOpenQuery: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("quick_open_query", { query }, options),
 	/**
@@ -2076,6 +2077,10 @@ export type ModalDataKind = { type: "create_directory"; data: {
 	/**  `File::changed`. */
 	changed: SharedTime | null,
 	sheet: PropertySheetState,
+	/**  The tabs the sheet adds (`VfsDescriptor::property_tabs`). */
+	sheet_tabs: string[],
+	/**  Whether Windows has a security page to open for this. */
+	has_security_page: boolean,
 	/**
 	 *  Volume stats + classification. `Some` only for a volume root
 	 *  (DirectoryProperties at a root, or the RootProperties dialog).
@@ -2625,26 +2630,35 @@ export type PropertyField = {
  */
 export type PropertyFieldValue = ({ text: {
 	value: string | null,
-} }) & { choice?: never; flag?: never; grants?: never; map?: never } | ({ choice: {
+} }) & { choice?: never; flag?: never; grants?: never; list?: never; tags?: never } | ({ choice: {
 	choices: string[],
 	value: string | null,
-} }) & { flag?: never; grants?: never; map?: never; text?: never } | 
+} }) & { flag?: never; grants?: never; list?: never; tags?: never; text?: never } | 
 /**
- *  String map (e.g. `x-amz-meta-*`). A `None` entry value = key
- *  present on only part of the selection, or with differing values.
+ *  Named rows, as many as the file has (`x-amz-meta-*`, extended
+ *  attributes).
  */
-({ map: {
-	entries: { [key in string]: string | null },
-} }) & { choice?: never; flag?: never; grants?: never; text?: never } | 
+({ list: {
+	rows: PropertyRow[],
+	/**
+	 *  Shown where a new row's name is typed; `None` where rows can't
+	 *  be added.
+	 */
+	add: string | null,
+} }) & { choice?: never; flag?: never; grants?: never; tags?: never; text?: never } | 
+/**  Names, some with a color. Patched as a list whose values are empty. */
+({ tags: {
+	tags: PropertyTag[],
+} }) & { choice?: never; flag?: never; grants?: never; list?: never; text?: never } | 
 /**  An on/off flag. */
 ({ flag: {
 	value: boolean | null,
-} }) & { choice?: never; grants?: never; map?: never; text?: never } | 
+} }) & { choice?: never; grants?: never; list?: never; tags?: never; text?: never } | 
 /**  Access-grant list, compared whole across a selection. */
 ({ grants: {
 	permission_choices: string[],
 	value: PropertyGrant[] | null,
-} }) & { choice?: never; flag?: never; map?: never; text?: never };
+} }) & { choice?: never; flag?: never; list?: never; tags?: never; text?: never };
 
 export type PropertyGrant = {
 	grantee: PropertyGrantee,
@@ -2661,6 +2675,11 @@ export type PropertyGrantee = ({ user: {
 } }) & { group?: never; user?: never };
 
 export type PropertyGroup = {
+	/**
+	 *  The tab it goes in, one of `VfsDescriptor::property_tabs`. `None`
+	 *  puts it beside the metadata every file has.
+	 */
+	tab: string | null,
 	label: string,
 	fields: PropertyField[],
 };
@@ -2677,6 +2696,17 @@ export type PropertyPatchOp = {
 	/**  Field key the op targets. */
 	key: string,
 	op: PropertyValuePatch,
+};
+
+export type PropertyRow = {
+	/**  What a patch calls it. */
+	key: string,
+	label: string,
+	/**  `None`: on only part of the selection, or with differing values. */
+	value: RowValue | null,
+	/**  Of a text. */
+	editable: boolean,
+	removable: boolean,
 };
 
 export type PropertySheet = {
@@ -2696,26 +2726,32 @@ export type PropertySheet = {
 /**  `Hidden` when the VFS has no extended properties. */
 export type PropertySheetState = { status: "hidden" } | { status: "loading" } | { status: "loaded"; sheet: PropertySheet } | { status: "failed"; error: string };
 
+export type PropertyTag = {
+	name: string,
+	color: TagColor | null,
+	/**  Whether all of the selection has it. */
+	on_all: boolean,
+};
+
 export type PropertyValuePatch = 
 /**  Text/Choice: set the value. */
 ({ set: {
 	value: string,
-} }) & { map_patch?: never; replace_grants?: never; set_flag?: never } | ({ set_flag: {
+} }) & { list_patch?: never; replace_grants?: never; set_flag?: never } | ({ set_flag: {
 	value: boolean,
-} }) & { map_patch?: never; replace_grants?: never; set?: never } | 
+} }) & { list_patch?: never; replace_grants?: never; set?: never } | 
 /**
- *  Map: per-key set/delete applied over each file's existing map.
- *  "Replace the whole map" is expressible as deletes for dropped keys
- *  — merge is the only primitive.
+ *  List: rows to set and delete by key, over each file's own.
+ *  Deleting one a file doesn't have is no error.
  */
-({ map_patch: {
+({ list_patch: {
 	set: { [key in string]: string },
 	delete: string[],
 } }) & { replace_grants?: never; set?: never; set_flag?: never } | 
 /**  Grants: whole-list replace (no per-grant merge semantics). */
 ({ replace_grants: {
 	grants: PropertyGrant[],
-} }) & { map_patch?: never; set?: never; set_flag?: never };
+} }) & { list_patch?: never; set?: never; set_flag?: never };
 
 export type QuickOpenHit = {
 	/**  `/`-separated, relative to the root. */
@@ -2825,6 +2861,17 @@ export type RowActions = {
 	/**  Browse Into does something Enter doesn't. */
 	browse_into: boolean,
 };
+
+export type RowValue = ({ text: string }) & { binary?: never; size?: never; time?: never } | 
+/**  Milliseconds since the Unix epoch. */
+({ time: number }) & { binary?: never; size?: never; text?: never } | 
+/**  In bytes. */
+({ size: number }) & { binary?: never; text?: never; time?: never } | 
+/**  What has no better reading: how it starts, and its whole size. */
+({ binary: {
+	head: number[],
+	size: number,
+} }) & { size?: never; text?: never; time?: never };
 
 export type Rule = {
 	find: string,
@@ -3080,6 +3127,8 @@ export type TableOptions = {
 	header: boolean | null,
 	detected_header: boolean | null,
 };
+
+export type TagColor = "gray" | "green" | "purple" | "blue" | "yellow" | "red" | "orange";
 
 /**
  *  A terminal, unique only within its session: each session's terminal

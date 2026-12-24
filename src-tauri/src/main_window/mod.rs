@@ -680,6 +680,10 @@ pub enum ModalDataKind {
         /// `File::changed`.
         changed: Option<SharedTime>,
         sheet: property_sheet::PropertySheetState,
+        /// The tabs the sheet adds (`VfsDescriptor::property_tabs`).
+        sheet_tabs: Vec<String>,
+        /// Whether Windows has a security page to open for this.
+        has_security_page: bool,
         /// Volume stats + classification. `Some` only for a volume root
         /// (DirectoryProperties at a root, or the RootProperties dialog).
         fs_stats: Option<newt_engine::vfs::FsStats>,

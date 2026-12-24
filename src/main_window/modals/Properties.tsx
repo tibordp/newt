@@ -18,7 +18,9 @@ import { CommonDialogProps, ModalDataOf } from "./ModalContent";
 import {
   FlagGroup,
   flagGroups,
-  PropertySheetSection,
+  PropertySheetTab,
+  SheetProblem,
+  tabOf,
   useSheetEdits,
 } from "./PropertySheetSection";
 import { TriStateCheckbox } from "./TriStateCheckbox";
@@ -28,6 +30,8 @@ import {
   DialogBody,
   DialogFooter,
   DialogSubmitButton,
+  DialogTabs,
+  dialogTabId,
 } from "./primitives";
 import styles from "./Properties.module.scss";
 import { visibleName } from "../../lib/bidi";
@@ -37,6 +41,7 @@ import { parseUserGroup, readField } from "./propertyFields";
 type PropertiesProps = CommonDialogProps & ModalDataOf<"properties">;
 
 const MIXED = "(mixed)";
+const GENERAL = "General";
 
 function formatUserGroup(ug: UserGroup | null, isSingle: boolean): string {
   if (!ug) return isSingle ? "-" : MIXED;
@@ -352,10 +357,14 @@ export default function Properties({
   can_set_created,
   changed,
   sheet,
+  sheet_tabs,
+  has_security_page,
   fs_stats,
   cancel,
   context,
 }: PropertiesProps) {
+  const [tab, setTab] = useState(GENERAL);
+  const panelId = useId();
   const [modeSet, setModeSet] = useState(initialModeSet);
   const [modeClear, setModeClear] = useState(initialModeClear);
   const [recursive, setRecursive] = useState(false);
@@ -438,13 +447,17 @@ export default function Properties({
 
   const ownershipInvalid = newOwner.invalid || newGroup.invalid;
   const timesInvalid = timeFields.some((field) => newTimes[field].invalid);
-  const otherEdits =
+  const fixedEdits =
     newOwner.value !== null ||
     newGroup.value !== null ||
-    timeFields.some((field) => newTimes[field].value !== null) ||
-    sheetOps.length > 0;
+    timeFields.some((field) => newTimes[field].value !== null);
+  const otherEdits = fixedEdits || sheetOps.length > 0;
   const modeChanged =
     modeSet !== initialModeSet || modeClear !== initialModeClear;
+  const editedTabs = new Set(
+    sheetOps.map((op) => tabOf(sheetEdits, op.key) ?? GENERAL),
+  );
+  if (modeChanged || fixedEdits) editedTabs.add(GENERAL);
   const canApply =
     !ownershipInvalid &&
     !timesInvalid &&
@@ -503,210 +516,277 @@ export default function Properties({
           isSingle ? "Properties" : `Properties \u2014 ${visibleName(name)}`
         }
       />
-      <DialogBody>
-        <div className={rightColumn ? styles.columns : undefined}>
-          <div
-            className={`${styles.infoSection} ${folder_size ? styles.withFolderSize : ""}`}
-          >
-            <dl className={styles.infoList}>
-              {isSingle && <InfoRow label="Name" value={visibleName(name)} />}
-              {isSingle && (
-                <InfoRow
-                  label="Type"
-                  value={
-                    <>
-                      {typeLabel}
-                      {symlink && (
-                        <span className={styles.symlinkTarget}>
-                          {" "}
-                          &rarr;{" "}
-                          {symlink === "unknown"
-                            ? "target unknown"
-                            : symlink.target}
-                        </span>
-                      )}
-                    </>
-                  }
-                />
-              )}
-              {/* A volume-root dialog has no meaningful entry size —
-                  the Volume section carries the numbers instead. */}
-              {folder_size && (
-                <FolderSizeRows
-                  summary={folder_size}
-                  units={units}
-                  locale={locale}
-                />
-              )}
-              {!folder_size && !(fs_stats && size == null) && (
-                <InfoRow label="Size" value={formatSize(size, units, locale)} />
-              )}
-              {!folder_size && allocated_size != null && (
-                <InfoRow
-                  label="Size on disk"
-                  value={formatSize(allocated_size, units, locale)}
-                />
-              )}
-              {!canEditMode && (owner != null || !isSingle) && (
-                <InfoRow
-                  label="Owner"
-                  value={formatUserGroup(owner, isSingle)}
-                />
-              )}
-              {!canEditMode && (group != null || !isSingle) && (
-                <InfoRow
-                  label="Group"
-                  value={formatUserGroup(group, isSingle)}
-                />
-              )}
-            </dl>
-            {(timeFields.length > editableTimes.length || changed != null) && (
-              <dl className={styles.infoList}>
-                {timeFields
-                  .filter((field) => !editableTimes.includes(field))
-                  .map((field) => (
-                    <InfoRow
-                      key={field}
-                      label={TIME_LABELS[field]}
-                      value={showTime(times[field])}
-                    />
-                  ))}
-                {changed != null && (
-                  <InfoRow label="Changed" value={showTime(changed)} />
-                )}
-              </dl>
-            )}
-            {(hard_links != null || inode != null || device_id != null) && (
-              <dl className={styles.infoList}>
-                {hard_links != null && (
-                  <InfoRow label="Hard links" value={String(hard_links)} />
-                )}
-                {inode != null && (
-                  <InfoRow label="Inode" value={String(inode)} />
-                )}
-                {device_id != null && (
-                  <InfoRow label="Device" value={String(device_id)} />
-                )}
-              </dl>
-            )}
-            {fs_stats && (
-              <VolumeSection fsStats={fs_stats} units={units} locale={locale} />
-            )}
-            {flagsOnLeft && flagSection}
-          </div>
-
-          {rightColumn && (
-            <div className={styles.permSection}>
-              {canEditMode && (
-                <>
-                  <div id={permHeaderId} className={styles.permSectionHeader}>
-                    Permissions
-                  </div>
-                  <PermissionEditor
-                    labelledBy={permHeaderId}
-                    modeSet={modeSet}
-                    modeClear={modeClear}
-                    onChange={(s, c) => {
-                      setModeSet(s);
-                      setModeClear(c);
-                    }}
-                  />
-                  <div className={styles.octalDisplay}>
-                    <span className="sr-only">Octal mode </span>
-                    <code className="selectable">{octalDisplay}</code>
-                  </div>
-
-                  <div
-                    id={ownershipHeaderId}
-                    className={styles.permSectionHeader}
-                  >
-                    Ownership
-                  </div>
-                  <div
-                    className={styles.editGrid}
-                    role="group"
-                    aria-labelledby={ownershipHeaderId}
-                  >
-                    <EditField
-                      label="Owner"
-                      shown={ownerText}
-                      edit={ownerEdit}
-                      invalid={newOwner.invalid}
-                      mixed={owner === null}
-                      onChange={setOwnerEdit}
-                    />
-                    <EditField
-                      label="Group"
-                      shown={groupText}
-                      edit={groupEdit}
-                      invalid={newGroup.invalid}
-                      mixed={group === null}
-                      onChange={setGroupEdit}
-                    />
-                  </div>
-                  {ownershipInvalid && (
-                    <div className={styles.editNote} role="alert">
-                      {can_set_owner_by_name
-                        ? "Not a valid numeric ID"
-                        : "Only numeric IDs can be set here"}
-                    </div>
-                  )}
-                </>
-              )}
-
-              {editableTimes.length > 0 && (
-                <>
-                  <div id={timesHeaderId} className={styles.permSectionHeader}>
-                    Times
-                  </div>
-                  <div
-                    className={styles.editGrid}
-                    role="group"
-                    aria-labelledby={timesHeaderId}
-                  >
-                    {editableTimes.map((field) => {
-                      const setText = (text: string) =>
-                        setTimeEdits((edits) => ({ ...edits, [field]: text }));
-                      const now = () => timeInput.format(Date.now());
-                      return (
-                        <EditField
-                          key={field}
-                          label={TIME_LABELS[field]}
-                          shown={timeText(times[field], timeInput)}
-                          edit={timeEdits[field]}
-                          invalid={newTimes[field].invalid}
-                          mixed={times[field] === "mixed"}
-                          // WebKit's Tab passes over the button on a Mac.
-                          onChange={(text) =>
-                            setText(/^\s*now$/i.test(text) ? now() : text)
-                          }
-                        >
-                          <button
-                            type="button"
-                            aria-label={`Set ${TIME_LABELS[field]} to now`}
-                            onClick={() => setText(now())}
-                          >
-                            Now
-                          </button>
-                        </EditField>
-                      );
-                    })}
-                  </div>
-                  {timesInvalid && (
-                    <div className={styles.editNote} role="alert">
-                      Type a time like 2026-01-31 15:04, or “now”
-                    </div>
-                  )}
-                </>
-              )}
-
-              {!flagsOnLeft && flagSection}
-            </div>
-          )}
+      {sheet_tabs.length > 0 && (
+        <div className={styles.tabStrip}>
+          <DialogTabs
+            tabs={[GENERAL, ...sheet_tabs].map((name) => ({
+              value: name,
+              label: name,
+              edited: editedTabs.has(name),
+            }))}
+            value={tab}
+            onChange={setTab}
+            label="Properties"
+            panelId={panelId}
+          />
         </div>
+      )}
+      <div
+        className={styles.pages}
+        {...(sheet_tabs.length > 0 && {
+          id: panelId,
+          role: "tabpanel",
+          "aria-labelledby": dialogTabId(panelId, tab),
+        })}
+      >
+        <div className={tab === GENERAL ? styles.general : styles.behind}>
+          <DialogBody>
+            <div className={sheet_tabs.length > 0 ? styles.tabbed : undefined}>
+              <div className={rightColumn ? styles.columns : undefined}>
+                <div
+                  className={`${styles.infoSection} ${folder_size ? styles.withFolderSize : ""}`}
+                >
+                  <dl className={styles.infoList}>
+                    {isSingle && (
+                      <InfoRow label="Name" value={visibleName(name)} />
+                    )}
+                    {isSingle && (
+                      <InfoRow
+                        label="Type"
+                        value={
+                          <>
+                            {typeLabel}
+                            {symlink && (
+                              <span className={styles.symlinkTarget}>
+                                {" "}
+                                &rarr;{" "}
+                                {symlink === "unknown"
+                                  ? "target unknown"
+                                  : symlink.target}
+                              </span>
+                            )}
+                          </>
+                        }
+                      />
+                    )}
+                    {/* A volume-root dialog has no meaningful entry size —
+                  the Volume section carries the numbers instead. */}
+                    {folder_size && (
+                      <FolderSizeRows
+                        summary={folder_size}
+                        units={units}
+                        locale={locale}
+                      />
+                    )}
+                    {!folder_size && !(fs_stats && size == null) && (
+                      <InfoRow
+                        label="Size"
+                        value={formatSize(size, units, locale)}
+                      />
+                    )}
+                    {!folder_size && allocated_size != null && (
+                      <InfoRow
+                        label="Size on disk"
+                        value={formatSize(allocated_size, units, locale)}
+                      />
+                    )}
+                    {!canEditMode && (owner != null || !isSingle) && (
+                      <InfoRow
+                        label="Owner"
+                        value={formatUserGroup(owner, isSingle)}
+                      />
+                    )}
+                    {!canEditMode && (group != null || !isSingle) && (
+                      <InfoRow
+                        label="Group"
+                        value={formatUserGroup(group, isSingle)}
+                      />
+                    )}
+                  </dl>
+                  {(timeFields.length > editableTimes.length ||
+                    changed != null) && (
+                    <dl className={styles.infoList}>
+                      {timeFields
+                        .filter((field) => !editableTimes.includes(field))
+                        .map((field) => (
+                          <InfoRow
+                            key={field}
+                            label={TIME_LABELS[field]}
+                            value={showTime(times[field])}
+                          />
+                        ))}
+                      {changed != null && (
+                        <InfoRow label="Changed" value={showTime(changed)} />
+                      )}
+                    </dl>
+                  )}
+                  {(hard_links != null ||
+                    inode != null ||
+                    device_id != null) && (
+                    <dl className={styles.infoList}>
+                      {hard_links != null && (
+                        <InfoRow
+                          label="Hard links"
+                          value={String(hard_links)}
+                        />
+                      )}
+                      {inode != null && (
+                        <InfoRow label="Inode" value={String(inode)} />
+                      )}
+                      {device_id != null && (
+                        <InfoRow label="Device" value={String(device_id)} />
+                      )}
+                    </dl>
+                  )}
+                  {fs_stats && (
+                    <VolumeSection
+                      fsStats={fs_stats}
+                      units={units}
+                      locale={locale}
+                    />
+                  )}
+                  {flagsOnLeft && flagSection}
+                </div>
 
-        <PropertySheetSection state={sheet} edits={sheetEdits} />
-      </DialogBody>
+                {rightColumn && (
+                  <div className={styles.permSection}>
+                    {canEditMode && (
+                      <>
+                        <div
+                          id={permHeaderId}
+                          className={styles.permSectionHeader}
+                        >
+                          Permissions
+                        </div>
+                        <PermissionEditor
+                          labelledBy={permHeaderId}
+                          modeSet={modeSet}
+                          modeClear={modeClear}
+                          onChange={(s, c) => {
+                            setModeSet(s);
+                            setModeClear(c);
+                          }}
+                        />
+                        <div className={styles.octalDisplay}>
+                          <span className="sr-only">Octal mode </span>
+                          <code className="selectable">{octalDisplay}</code>
+                        </div>
+
+                        <div
+                          id={ownershipHeaderId}
+                          className={styles.permSectionHeader}
+                        >
+                          Ownership
+                        </div>
+                        <div
+                          className={styles.editGrid}
+                          role="group"
+                          aria-labelledby={ownershipHeaderId}
+                        >
+                          <EditField
+                            label="Owner"
+                            shown={ownerText}
+                            edit={ownerEdit}
+                            invalid={newOwner.invalid}
+                            mixed={owner === null}
+                            onChange={setOwnerEdit}
+                          />
+                          <EditField
+                            label="Group"
+                            shown={groupText}
+                            edit={groupEdit}
+                            invalid={newGroup.invalid}
+                            mixed={group === null}
+                            onChange={setGroupEdit}
+                          />
+                        </div>
+                        {ownershipInvalid && (
+                          <div className={styles.editNote} role="alert">
+                            {can_set_owner_by_name
+                              ? "Not a valid numeric ID"
+                              : "Only numeric IDs can be set here"}
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    {editableTimes.length > 0 && (
+                      <>
+                        <div
+                          id={timesHeaderId}
+                          className={styles.permSectionHeader}
+                        >
+                          Times
+                        </div>
+                        <div
+                          className={styles.editGrid}
+                          role="group"
+                          aria-labelledby={timesHeaderId}
+                        >
+                          {editableTimes.map((field) => {
+                            const setText = (text: string) =>
+                              setTimeEdits((edits) => ({
+                                ...edits,
+                                [field]: text,
+                              }));
+                            const now = () => timeInput.format(Date.now());
+                            return (
+                              <EditField
+                                key={field}
+                                label={TIME_LABELS[field]}
+                                shown={timeText(times[field], timeInput)}
+                                edit={timeEdits[field]}
+                                invalid={newTimes[field].invalid}
+                                mixed={times[field] === "mixed"}
+                                // WebKit's Tab passes over the button on a Mac.
+                                onChange={(text) =>
+                                  setText(/^\s*now$/i.test(text) ? now() : text)
+                                }
+                              >
+                                <button
+                                  type="button"
+                                  aria-label={`Set ${TIME_LABELS[field]} to now`}
+                                  onClick={() => setText(now())}
+                                >
+                                  Now
+                                </button>
+                              </EditField>
+                            );
+                          })}
+                        </div>
+                        {timesInvalid && (
+                          <div className={styles.editNote} role="alert">
+                            Type a time like 2026-01-31 15:04, or “now”
+                          </div>
+                        )}
+                      </>
+                    )}
+
+                    {!flagsOnLeft && flagSection}
+                  </div>
+                )}
+              </div>
+
+              <SheetProblem state={sheet} />
+            </div>
+          </DialogBody>
+        </div>
+        {tab !== GENERAL && (
+          // Focusable, to scroll it with the keyboard.
+          <div key={tab} className={styles.tabPage} tabIndex={0}>
+            <PropertySheetTab tab={tab} state={sheet} edits={sheetEdits} />
+            {has_security_page && (
+              <button
+                type="button"
+                className={styles.securityButton}
+                onClick={() => safe(commands.showSecurityPage())}
+              >
+                Advanced security…
+              </button>
+            )}
+          </div>
+        )}
+      </div>
       <DialogFooter
         onCancel={cancel}
         cancelLabel={canEdit || sheetEditable ? "Cancel" : "Close"}

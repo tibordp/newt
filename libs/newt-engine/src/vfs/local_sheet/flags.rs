@@ -1,17 +1,14 @@
-//! The flags a local file has beyond its mode: macOS's `chflags`, Windows's
-//! attributes. They make up `LocalVfs`'s property sheet.
+//! The flags a file has beyond its mode: macOS's `chflags`, Windows's
+//! attributes.
 
+use std::fs::Metadata;
 use std::path::Path as StdPath;
 
 use newt_common::Error;
-use newt_common::path::Path;
 
-use super::LocalVfs;
-use super::properties::{
-    PropertyChange, PropertyField, PropertyFieldValue, PropertyGroup, PropertyPatch, PropertySheet,
-    PropertyValuePatch, apply_fixed_part,
-};
+use crate::vfs::properties::{PropertyField, PropertyFieldValue, PropertyGroup};
 
+#[cfg_attr(target_os = "linux", allow(dead_code, reason = "no flags there"))]
 struct Flag {
     key: &'static str,
     label: &'static str,
@@ -20,6 +17,7 @@ struct Flag {
 }
 
 #[derive(PartialEq)]
+#[cfg_attr(target_os = "linux", allow(dead_code, reason = "no flags there"))]
 enum Kind {
     Editable,
     /// Editable, and while it's set the file refuses other changes.
@@ -27,6 +25,7 @@ enum Kind {
     Shown,
 }
 
+#[cfg(any(target_os = "macos", windows))]
 const fn flag(key: &'static str, label: &'static str, bit: u32, kind: Kind) -> Flag {
     Flag {
         key,
@@ -44,10 +43,12 @@ fn locks() -> u32 {
         .fold(0, |bits, f| bits | f.bit)
 }
 
-pub(super) fn sheet(path: &StdPath) -> Result<PropertySheet, Error> {
-    let meta = std::fs::symlink_metadata(path)?;
-    let bits = os::bits(&meta);
-    let settable = os::meaningful(&meta) & os::supported(path);
+pub(super) fn group(path: &StdPath, meta: &Metadata) -> Option<PropertyGroup> {
+    if os::FLAGS.is_empty() {
+        return None;
+    }
+    let bits = os::bits(meta);
+    let settable = os::meaningful(meta) & os::supported(path);
     let fields = os::FLAGS
         .iter()
         .map(|flag| PropertyField {
@@ -60,119 +61,113 @@ pub(super) fn sheet(path: &StdPath) -> Result<PropertySheet, Error> {
             write_only: false,
         })
         .collect();
-    Ok(PropertySheet {
-        groups: vec![PropertyGroup {
-            label: os::GROUP.to_string(),
-            fields,
-        }],
-        ..Default::default()
+    Some(PropertyGroup {
+        tab: None,
+        label: os::GROUP.to_string(),
+        fields,
     })
 }
 
 /// Bits to force on and off.
 #[derive(Clone, Copy, Default)]
-struct FlagChange {
+pub(super) struct FlagChange {
     set: u32,
     clear: u32,
 }
 
 impl FlagChange {
-    fn of(patch: &PropertyPatch) -> Result<Self, Error> {
-        let mut change = Self::default();
-        for op in &patch.ops {
-            let flag = os::FLAGS
-                .iter()
-                .find(|f| f.key == op.key && f.kind != Kind::Shown);
-            match (flag, &op.op) {
-                (Some(flag), PropertyValuePatch::SetFlag { value: true }) => change.set |= flag.bit,
-                (Some(flag), PropertyValuePatch::SetFlag { value: false }) => {
-                    change.clear |= flag.bit
-                }
-                _ => {
-                    return Err(Error::custom(format!(
-                        "unknown property patch target: {}",
-                        op.key
-                    )));
-                }
-            }
+    /// False if there is no such flag to change.
+    pub(super) fn add(&mut self, key: &str, value: bool) -> bool {
+        let Some(flag) = os::FLAGS
+            .iter()
+            .find(|f| f.key == key && f.kind != Kind::Shown)
+        else {
+            return false;
+        };
+        if value {
+            self.set |= flag.bit;
+        } else {
+            self.clear |= flag.bit;
         }
-        Ok(change)
+        true
+    }
+
+    /// The locks this takes off.
+    pub(super) fn unlock(self) -> Self {
+        Self {
+            set: 0,
+            clear: self.clear & locks(),
+        }
+    }
+
+    /// The locks this puts on.
+    pub(super) fn lock(self) -> Self {
+        Self {
+            set: self.set & locks(),
+            clear: 0,
+        }
+    }
+
+    pub(super) fn without_locks(self) -> Self {
+        Self {
+            set: self.set & !locks(),
+            clear: self.clear & !locks(),
+        }
     }
 
     /// Changes `path`'s flags, except for those that mean nothing on such a
-    /// file. Returns the ones it had.
-    fn apply(self, path: &StdPath) -> Result<u32, Error> {
+    /// file. Returns what undoes it.
+    pub(super) fn apply(self, path: &StdPath) -> Result<Self, Error> {
+        if self.set == 0 && self.clear == 0 {
+            return Ok(self);
+        }
         let meta = std::fs::symlink_metadata(path)?;
         let bits = os::bits(&meta);
         let wanted = (bits & !self.clear) | (self.set & os::meaningful(&meta));
         if wanted != bits {
             os::set(path, bits, wanted)?;
         }
-        Ok(bits)
+        Ok(Self {
+            set: bits & !wanted,
+            clear: wanted & !bits,
+        })
     }
 }
 
-async fn change_flags(path: &StdPath, change: FlagChange) -> Result<u32, Error> {
-    let path = path.to_owned();
-    tokio::task::spawn_blocking(move || change.apply(&path)).await?
-}
-
-/// `Vfs::apply_properties` for `LocalVfs`: locks come off first and go on
-/// last, so one Apply can unlock a file and change it, or change it and
-/// lock it. If anything fails, the locks taken off are put back.
-pub(super) async fn apply(
-    vfs: &LocalVfs,
-    path: &Path,
-    change: &PropertyChange,
-) -> Result<(), Error> {
-    if change.sheet.is_empty() {
-        return apply_fixed_part(vfs, path, change).await;
-    }
-    let flags = FlagChange::of(&change.sheet)?;
-    let locks = locks();
-    let native = path.to_native();
-
-    let had = change_flags(
-        &native,
-        FlagChange {
+/// Leaves nothing locked in `dir`, so a test's folder can be deleted.
+#[cfg(test)]
+pub(super) fn unlock_all(dir: &StdPath) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let unlock = FlagChange {
             set: 0,
-            clear: flags.clear & locks,
-        },
-    )
-    .await?;
-
-    let result = async {
-        change_flags(
-            &native,
-            FlagChange {
-                set: flags.set & !locks,
-                clear: flags.clear & !locks,
-            },
-        )
-        .await?;
-        apply_fixed_part(vfs, path, change).await?;
-        change_flags(
-            &native,
-            FlagChange {
-                set: flags.set & locks,
-                clear: 0,
-            },
-        )
-        .await
-    }
-    .await;
-
-    if let Err(e) = result {
-        let relock = FlagChange {
-            set: had & flags.clear & locks,
-            clear: 0,
+            clear: locks(),
         };
-        if let Err(e) = change_flags(&native, relock).await {
-            log::warn!("couldn't lock {} again: {}", path, e);
-        }
-        return Err(e);
+        unlock.apply(&entry.unwrap().path()).unwrap();
     }
-    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+mod os {
+    use super::*;
+
+    pub(super) const GROUP: &str = "Flags";
+    pub(super) const FLAGS: &[Flag] = &[];
+
+    pub(super) fn bits(_meta: &Metadata) -> u32 {
+        0
+    }
+
+    pub(super) fn meaningful(_meta: &Metadata) -> u32 {
+        0
+    }
+
+    pub(super) fn supported(_path: &StdPath) -> u32 {
+        0
+    }
+
+    pub(super) fn set(_path: &StdPath, _had: u32, _wanted: u32) -> Result<(), Error> {
+        Err(Error::not_supported())
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -263,8 +258,8 @@ mod os {
         FILE_FILE_COMPRESSION, FILE_SUPPORTS_ENCRYPTION,
     };
 
-    use super::super::local_attributes::wide;
     use super::{Flag, Kind::*, flag};
+    use crate::vfs::local_attributes::wide;
 
     pub(super) const GROUP: &str = "Attributes";
     pub(super) const FLAGS: &[Flag] = &[
@@ -446,182 +441,5 @@ mod os {
             return Err(std::io::Error::last_os_error().into());
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::vfs::{PropertyPatchOp, UserGroup, Vfs};
-    use newt_common::path::PathBuf;
-
-    #[cfg(target_os = "macos")]
-    const LOCK: &str = "macos.locked";
-    #[cfg(windows)]
-    const LOCK: &str = "windows.read_only";
-    #[cfg(target_os = "macos")]
-    const HIDDEN: &str = "macos.hidden";
-    #[cfg(windows)]
-    const HIDDEN: &str = "windows.hidden";
-
-    struct Fixture {
-        dir: tempfile::TempDir,
-        path: PathBuf,
-    }
-
-    impl Fixture {
-        fn new() -> Self {
-            let dir = tempfile::tempdir().unwrap();
-            let native = dir.path().join("file");
-            std::fs::write(&native, b"x").unwrap();
-            Self {
-                path: PathBuf::from_native(&native),
-                dir,
-            }
-        }
-
-        async fn apply(&self, change: PropertyChange) -> Result<(), Error> {
-            LocalVfs::new().apply_properties(&self.path, &change).await
-        }
-
-        async fn flag(&self, key: &str) -> bool {
-            let sheet = LocalVfs::new()
-                .get_property_sheet(&self.path)
-                .await
-                .unwrap();
-            let field = sheet.groups[0]
-                .fields
-                .iter()
-                .find(|f| f.key == key)
-                .unwrap();
-            assert!(field.editable);
-            match field.value {
-                PropertyFieldValue::Flag { value } => value.unwrap(),
-                _ => panic!("not a flag"),
-            }
-        }
-
-        async fn modified(&self) -> Option<i64> {
-            let vfs = LocalVfs::new();
-            vfs.file_info(&self.path, false).await.unwrap().modified
-        }
-    }
-
-    // A locked file would outlive its folder.
-    impl Drop for Fixture {
-        fn drop(&mut self) {
-            for entry in std::fs::read_dir(self.dir.path()).unwrap() {
-                let unlock = FlagChange {
-                    set: 0,
-                    clear: locks(),
-                };
-                unlock.apply(&entry.unwrap().path()).unwrap();
-            }
-        }
-    }
-
-    fn flags(ops: &[(&str, bool)]) -> PropertyChange {
-        PropertyChange {
-            sheet: PropertyPatch {
-                ops: ops
-                    .iter()
-                    .map(|(key, value)| PropertyPatchOp {
-                        key: key.to_string(),
-                        op: PropertyValuePatch::SetFlag { value: *value },
-                    })
-                    .collect(),
-            },
-            ..Default::default()
-        }
-    }
-
-    #[tokio::test]
-    async fn a_flag_is_set_and_the_others_stay() {
-        let file = Fixture::new();
-        file.apply(flags(&[(HIDDEN, true)])).await.unwrap();
-        assert_eq!(
-            (file.flag(HIDDEN).await, file.flag(LOCK).await),
-            (true, false)
-        );
-        file.apply(flags(&[(LOCK, true)])).await.unwrap();
-        assert_eq!(
-            (file.flag(HIDDEN).await, file.flag(LOCK).await),
-            (true, true)
-        );
-        file.apply(flags(&[(HIDDEN, false), (LOCK, false)]))
-            .await
-            .unwrap();
-        assert_eq!(
-            (file.flag(HIDDEN).await, file.flag(LOCK).await),
-            (false, false)
-        );
-    }
-
-    #[tokio::test]
-    async fn one_change_unlocks_and_edits_and_one_edits_and_locks() {
-        let file = Fixture::new();
-        let at = |modified, locked| PropertyChange {
-            modified: Some(modified),
-            ..flags(&[(LOCK, locked)])
-        };
-        file.apply(at(1_000, true)).await.unwrap();
-        assert_eq!(
-            (file.modified().await, file.flag(LOCK).await),
-            (Some(1_000), true)
-        );
-        file.apply(at(2_000, false)).await.unwrap();
-        assert_eq!(
-            (file.modified().await, file.flag(LOCK).await),
-            (Some(2_000), false)
-        );
-    }
-
-    #[tokio::test]
-    async fn a_failed_change_leaves_the_file_locked() {
-        let file = Fixture::new();
-        file.apply(flags(&[(LOCK, true)])).await.unwrap();
-        file.apply(PropertyChange {
-            owner: Some(UserGroup::Name("no-such-account".into())),
-            ..flags(&[(LOCK, false)])
-        })
-        .await
-        .unwrap_err();
-        assert!(file.flag(LOCK).await);
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn a_links_flags_are_its_own() {
-        let file = Fixture::new();
-        let link = file.dir.path().join("link");
-        std::os::unix::fs::symlink(file.path.to_native(), &link).unwrap();
-        let vfs = LocalVfs::new();
-        vfs.apply_properties(&PathBuf::from_native(&link), &flags(&[(LOCK, true)]))
-            .await
-            .unwrap();
-        assert!(!file.flag(LOCK).await);
-        assert_ne!(
-            os::bits(&std::fs::symlink_metadata(&link).unwrap()) & locks(),
-            0
-        );
-    }
-
-    #[tokio::test]
-    async fn a_selection_folds() {
-        let file = Fixture::new();
-        let other = PathBuf::from_native(&file.dir.path().join("other"));
-        std::fs::write(other.to_native(), b"y").unwrap();
-        file.apply(flags(&[(HIDDEN, true)])).await.unwrap();
-        let vfs = LocalVfs::new();
-        let sheet = vfs
-            .fold_property_sheets(&[file.path.clone(), other])
-            .await
-            .unwrap();
-        let value = |key: &str| {
-            let fields = &sheet.groups[0].fields;
-            fields.iter().find(|f| f.key == key).unwrap().value.clone()
-        };
-        assert_eq!(value(HIDDEN), PropertyFieldValue::Flag { value: None });
-        assert_eq!(value(LOCK), PropertyFieldValue::Flag { value: Some(false) });
     }
 }

@@ -111,3 +111,23 @@ export function IconClose() {
     </Icon>
   );
 }
+
+/// A plus: add.
+export function IconAdd() {
+  return (
+    <Icon>
+      <line x1="8" y1="3.25" x2="8" y2="12.75" />
+      <line x1="3.25" y1="8" x2="12.75" y2="8" />
+    </Icon>
+  );
+}
+
+/// An arrow turning back: undo.
+export function IconUndo() {
+  return (
+    <Icon>
+      <polyline points="5.75 2.75 2.75 5.75 5.75 8.75" />
+      <path d="M2.75 5.75h6.5a3.75 3.75 0 0 1 0 7.5h-2.5" />
+    </Icon>
+  );
+}

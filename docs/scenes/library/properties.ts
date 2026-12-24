@@ -60,6 +60,8 @@ const scene: Scene = {
         can_set_created: false,
         changed: { same: at("2026-07-28T15:31:47") },
         sheet: { status: "hidden" },
+        sheet_tabs: [],
+        has_security_page: false,
         fs_stats: null,
       },
     },

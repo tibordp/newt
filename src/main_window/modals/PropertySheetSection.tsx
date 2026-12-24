@@ -1,14 +1,32 @@
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import {
   type PropertyField,
   type PropertyGrant,
   type PropertyGrantee,
   type PropertyGroup,
   type PropertyPatchOp,
+  type PropertyRow,
   type PropertySheetState,
+  type PropertyTag,
+  type RowValue,
 } from "../../lib/bindings";
+import { visibleName } from "../../lib/bidi";
+import { formatDateTime } from "../../lib/datetime";
+import { useLocale } from "../../lib/locale";
+import { usePreferences } from "../../lib/preferences";
+import { formatBytes, useSizeUnits } from "../../lib/size";
 import { useAfterGrace } from "../../lib/useAfterGrace";
-import { nextFlag, readFlag } from "./propertyFields";
+import {
+  commitDraft,
+  type ListEditState,
+  listPatch,
+  nextFlag,
+  readFlag,
+  removeTag,
+  setDraft,
+  tagChips,
+} from "./propertyFields";
+import { IconAdd, IconClose, IconUndo } from "./primitives/icons";
 import { TriStateCheckbox } from "./TriStateCheckbox";
 import styles from "./Properties.module.scss";
 
@@ -17,13 +35,7 @@ import styles from "./Properties.module.scss";
 // All edit state here is ephemeral form state; the sheet itself comes from
 // Rust.
 
-type MapEditState = {
-  edited: Record<string, string>;
-  deleted: string[];
-  added: { id: number; key: string; value: string }[];
-};
-
-const EMPTY_MAP_EDIT: MapEditState = { edited: {}, deleted: [], added: [] };
+const EMPTY_LIST_EDIT: ListEditState = { edited: {}, deleted: [], added: [] };
 
 function granteeIdentifier(g: PropertyGrantee): string {
   if (g.user) return g.user.id;
@@ -65,7 +77,7 @@ export function useSheetEdits(state: PropertySheetState, recursive: boolean) {
   );
   const [textEdits, setTextEdits] = useState<Record<string, string>>({});
   const [choiceEdits, setChoiceEdits] = useState<Record<string, string>>({});
-  const [mapEdits, setMapEdits] = useState<Record<string, MapEditState>>({});
+  const [listEdits, setListEdits] = useState<Record<string, ListEditState>>({});
   const [grantEdits, setGrantEdits] = useState<Record<string, PropertyGrant[]>>(
     {},
   );
@@ -94,22 +106,10 @@ export function useSheetEdits(state: PropertySheetState, recursive: boolean) {
         if (edit !== undefined && edit !== original) {
           ops.push({ key: field.key, op: { set: { value: edit } } });
         }
-      } else if (v.map) {
-        const edit = mapEdits[field.key];
-        if (!edit) continue;
-        const set: Record<string, string> = {};
-        for (const [key, value] of Object.entries(edit.edited)) {
-          if (value !== v.map.entries[key]) set[key] = value;
-        }
-        for (const row of edit.added) {
-          if (row.key.trim() !== "") set[row.key] = row.value;
-        }
-        if (Object.keys(set).length > 0 || edit.deleted.length > 0) {
-          ops.push({
-            key: field.key,
-            op: { map_patch: { set, delete: edit.deleted } },
-          });
-        }
+      } else if (v.list || v.tags) {
+        const edit = listEdits[field.key];
+        const patch = edit && listPatch(v.list?.rows ?? [], edit);
+        if (patch) ops.push({ key: field.key, op: { list_patch: patch } });
       } else if (v.grants) {
         const edit = grantEdits[field.key];
         if (edit === undefined) continue;
@@ -126,7 +126,7 @@ export function useSheetEdits(state: PropertySheetState, recursive: boolean) {
     flagEdits,
     textEdits,
     choiceEdits,
-    mapEdits,
+    listEdits,
     grantEdits,
   ]);
 
@@ -140,8 +140,8 @@ export function useSheetEdits(state: PropertySheetState, recursive: boolean) {
     setTextEdits,
     choiceEdits,
     setChoiceEdits,
-    mapEdits,
-    setMapEdits,
+    listEdits,
+    setListEdits,
     grantEdits,
     setGrantEdits,
     allocRowId: () => {
@@ -208,18 +208,16 @@ export function FlagGroup({
   );
 }
 
-/// The sheet other than its flags, and how reading it went.
-export function PropertySheetSection({
-  state,
-  edits,
-}: {
-  state: PropertySheetState;
-  edits: SheetEdits;
-}) {
-  const loading = useAfterGrace(state.status === "loading");
-  if (loading) {
-    return <div className={styles.sheetStatus}>Loading properties…</div>;
-  }
+/// The tab of the field a patch is for; null for one beside the metadata
+/// every file has.
+export function tabOf(edits: SheetEdits, key: string): string | null {
+  return (
+    edits.groups.find((g) => g.fields.some((f) => f.key === key))?.tab ?? null
+  );
+}
+
+/// How reading the sheet went, where there is something to say.
+export function SheetProblem({ state }: { state: PropertySheetState }) {
   if (state.status === "failed") {
     return (
       <div className={`${styles.sheetStatus} selectable`}>
@@ -227,73 +225,180 @@ export function PropertySheetSection({
       </div>
     );
   }
-  if (state.status !== "loaded") return null;
+  const unreadable = state.status === "loaded" ? state.sheet.unreadable : 0;
+  if (unreadable === 0) return null;
+  return (
+    <div className={styles.sheetStatus}>
+      {unreadable === 1
+        ? "The properties of 1 item could not be read"
+        : `The properties of ${unreadable} items could not be read`}
+    </div>
+  );
+}
 
-  const { unreadable } = state.sheet;
+const isShown = ({ value }: PropertyField) =>
+  !value.list || value.list.rows.length > 0 || value.list.add !== null;
+
+/// What the sheet has for `tab`.
+export function PropertySheetTab({
+  tab,
+  state,
+  edits,
+}: {
+  tab: string;
+  state: PropertySheetState;
+  edits: SheetEdits;
+}) {
+  const loading = useAfterGrace(state.status === "loading");
+  const groups = edits.groups
+    .filter((group) => group.tab === tab)
+    .map((group) => ({ ...group, fields: group.fields.filter(isShown) }))
+    .filter((group) => group.fields.length > 0);
   return (
     <>
-      {edits.groups
-        .filter((group) => !isFlags(group))
-        .map((group) => (
-          <div key={group.label}>
-            <div className={styles.permSectionHeader}>{group.label}</div>
-            {group.fields.map((field) => (
-              <FieldEditor
-                key={field.key}
-                field={field}
-                textEdits={edits.textEdits}
-                setTextEdits={edits.setTextEdits}
-                choiceEdits={edits.choiceEdits}
-                setChoiceEdits={edits.setChoiceEdits}
-                mapEdit={edits.mapEdits[field.key] ?? EMPTY_MAP_EDIT}
-                setMapEdit={(s) =>
-                  edits.setMapEdits((m) => ({ ...m, [field.key]: s }))
-                }
-                grantEdit={edits.grantEdits[field.key]}
-                setGrantEdit={(g) =>
-                  edits.setGrantEdits((m) => ({ ...m, [field.key]: g }))
-                }
-                allocRowId={edits.allocRowId}
-              />
-            ))}
-          </div>
-        ))}
-      {unreadable > 0 && (
-        <div className={styles.sheetStatus}>
-          {unreadable === 1
-            ? "The properties of 1 item could not be read"
-            : `The properties of ${unreadable} items could not be read`}
-        </div>
+      {loading && <div className={styles.sheetStatus}>Loading properties…</div>}
+      {state.status === "loaded" && groups.length === 0 && (
+        <div className={styles.sheetStatus}>Nothing to show</div>
       )}
+      {groups.map((group) => (
+        <SheetGroup key={group.label} group={group} edits={edits} />
+      ))}
+      <SheetProblem state={state} />
     </>
   );
 }
 
-function FieldEditor({
-  field,
-  textEdits,
-  setTextEdits,
-  choiceEdits,
-  setChoiceEdits,
-  mapEdit,
-  setMapEdit,
-  grantEdit,
-  setGrantEdit,
-  allocRowId,
+function SheetGroup({
+  group,
+  edits,
+}: {
+  group: PropertyGroup;
+  edits: SheetEdits;
+}) {
+  const headerId = useId();
+  // The group's label is the field's too, where that has none.
+  const unlabelled = group.fields.find((f) => !f.label);
+  return (
+    <section className={styles.sheetGroup} aria-labelledby={headerId}>
+      <div className={`${styles.permSectionHeader} ${styles.sheetHeader}`}>
+        <span id={headerId}>{group.label}</span>
+        {unlabelled && <AddButton field={unlabelled} edits={edits} />}
+      </div>
+      {group.fields.map((field) => (
+        <FieldEditor
+          key={field.key}
+          field={field}
+          headerId={headerId}
+          edits={edits}
+        />
+      ))}
+    </section>
+  );
+}
+
+function IconButton({
+  title,
+  onClick,
+  children,
+  ...rest
+}: {
+  title: string;
+  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      // WebKit on a Mac only tabs to a button with a tabindex.
+      tabIndex={0}
+      className={styles.iconButton}
+      title={title}
+      aria-label={title}
+      onClick={onClick}
+      {...rest}
+    >
+      {children}
+    </button>
+  );
+}
+
+const ADD_BUTTON = "data-add-row";
+
+/// Adds a row to a list or a grant list; nothing for other fields.
+function AddButton({
+  field: { key, value, editable },
+  edits,
 }: {
   field: PropertyField;
-  textEdits: Record<string, string>;
-  setTextEdits: React.Dispatch<React.SetStateAction<Record<string, string>>>;
-  choiceEdits: Record<string, string>;
-  setChoiceEdits: React.Dispatch<React.SetStateAction<Record<string, string>>>;
-  mapEdit: MapEditState;
-  setMapEdit: (s: MapEditState) => void;
-  grantEdit: PropertyGrant[] | undefined;
-  setGrantEdit: (g: PropertyGrant[]) => void;
-  allocRowId: () => number;
+  edits: SheetEdits;
 }) {
+  if (!editable) return null;
+  if (value.list && value.list.add !== null) {
+    return (
+      <IconButton
+        title="Add"
+        {...{ [ADD_BUTTON]: true }}
+        onClick={() => {
+          const id = edits.allocRowId();
+          edits.setListEdits((m) => {
+            const edit = m[key] ?? EMPTY_LIST_EDIT;
+            const added = [...edit.added, { id, key: "", value: "" }];
+            return { ...m, [key]: { ...edit, added } };
+          });
+        }}
+      >
+        <IconAdd />
+      </IconButton>
+    );
+  }
+  const grants = value.grants && (edits.grantEdits[key] ?? value.grants.value);
+  if (value.grants && grants) {
+    const permission = value.grants.permission_choices[0] ?? "";
+    const added = { grantee: makeGrantee("user", ""), permission };
+    return (
+      <IconButton
+        title="Add"
+        {...{ [ADD_BUTTON]: true }}
+        onClick={() =>
+          edits.setGrantEdits((m) => ({ ...m, [key]: [...grants, added] }))
+        }
+      >
+        <IconAdd />
+      </IconButton>
+    );
+  }
+  return null;
+}
+
+/// Focus for when the row that had it goes away.
+function focusAddButton(within: HTMLElement) {
+  within
+    .closest("section")
+    ?.querySelector<HTMLElement>(`[${ADD_BUTTON}]`)
+    ?.focus();
+}
+
+function FieldEditor({
+  field,
+  headerId,
+  edits,
+}: {
+  field: PropertyField;
+  /// Of the group's label, which stands in for a field without one.
+  headerId: string;
+  edits: SheetEdits;
+}) {
+  const { textEdits, setTextEdits, choiceEdits, setChoiceEdits } = edits;
+  const listEdit = edits.listEdits[field.key] ?? EMPTY_LIST_EDIT;
+  const setListEdit = (edit: ListEditState) =>
+    edits.setListEdits((m) => ({ ...m, [field.key]: edit }));
+  const grantEdit = edits.grantEdits[field.key];
+  const setGrantEdit = (grants: PropertyGrant[]) =>
+    edits.setGrantEdits((m) => ({ ...m, [field.key]: grants }));
   const v = field.value;
-  const labelId = useId();
+  const ownLabelId = useId();
+  const labelId = field.label ? ownLabelId : headerId;
+  const add = field.label && <AddButton field={field} edits={edits} />;
 
   if (v.text) {
     const original = v.text.value;
@@ -375,131 +480,31 @@ function FieldEditor({
     );
   }
 
-  if (v.map) {
-    const entries = Object.entries(v.map.entries);
+  if (v.tags) {
     return (
       <FieldRow label={field.label} labelId={labelId} block>
-        <div className={styles.mapGrid} role="group" aria-labelledby={labelId}>
-          {entries.map(([key, value]) => {
-            const deleted = mapEdit.deleted.includes(key);
-            return (
-              <div
-                key={key}
-                className={
-                  deleted
-                    ? `${styles.mapRow} ${styles.mapRowDeleted}`
-                    : styles.mapRow
-                }
-              >
-                <span className={`${styles.mapKey} selectable`}>{key}</span>
-                <input
-                  type="text"
-                  aria-label={key}
-                  value={mapEdit.edited[key] ?? value ?? ""}
-                  placeholder={value === null ? "(mixed)" : undefined}
-                  disabled={!field.editable || deleted}
-                  autoComplete="off"
-                  autoCorrect="off"
-                  onChange={(e) => {
-                    const edited = { ...mapEdit.edited };
-                    // A mixed value edited back to empty = leave alone.
-                    if (value === null && e.target.value === "") {
-                      delete edited[key];
-                    } else {
-                      edited[key] = e.target.value;
-                    }
-                    setMapEdit({ ...mapEdit, edited });
-                  }}
-                />
-                {field.editable && (
-                  <button
-                    type="button"
-                    className={styles.sheetRowButton}
-                    title={deleted ? `Restore ${key}` : `Remove ${key}`}
-                    aria-label={deleted ? `Restore ${key}` : `Remove ${key}`}
-                    onClick={() =>
-                      setMapEdit({
-                        ...mapEdit,
-                        deleted: deleted
-                          ? mapEdit.deleted.filter((k) => k !== key)
-                          : [...mapEdit.deleted, key],
-                      })
-                    }
-                  >
-                    {deleted ? "↺" : "×"}
-                  </button>
-                )}
-              </div>
-            );
-          })}
-          {mapEdit.added.map((row) => (
-            <div key={row.id} className={styles.mapRow}>
-              <input
-                type="text"
-                value={row.key}
-                placeholder="key"
-                aria-label="New key"
-                autoComplete="off"
-                autoCorrect="off"
-                onChange={(e) =>
-                  setMapEdit({
-                    ...mapEdit,
-                    added: mapEdit.added.map((r) =>
-                      r.id === row.id ? { ...r, key: e.target.value } : r,
-                    ),
-                  })
-                }
-              />
-              <input
-                type="text"
-                value={row.value}
-                placeholder="value"
-                aria-label="New value"
-                autoComplete="off"
-                autoCorrect="off"
-                onChange={(e) =>
-                  setMapEdit({
-                    ...mapEdit,
-                    added: mapEdit.added.map((r) =>
-                      r.id === row.id ? { ...r, value: e.target.value } : r,
-                    ),
-                  })
-                }
-              />
-              <button
-                type="button"
-                className={styles.sheetRowButton}
-                title="Remove entry"
-                aria-label="Remove entry"
-                onClick={() =>
-                  setMapEdit({
-                    ...mapEdit,
-                    added: mapEdit.added.filter((r) => r.id !== row.id),
-                  })
-                }
-              >
-                {"×"}
-              </button>
-            </div>
-          ))}
-          {field.editable && (
-            <button
-              type="button"
-              className={styles.sheetAddButton}
-              onClick={() =>
-                setMapEdit({
-                  ...mapEdit,
-                  added: [
-                    ...mapEdit.added,
-                    { id: allocRowId(), key: "", value: "" },
-                  ],
-                })
-              }
-            >
-              Add entry
-            </button>
-          )}
-        </div>
+        <TagsEditor
+          tags={v.tags.tags}
+          labelId={labelId}
+          edit={listEdit}
+          setEdit={setListEdit}
+          allocRowId={edits.allocRowId}
+        />
+      </FieldRow>
+    );
+  }
+
+  if (v.list) {
+    return (
+      <FieldRow label={field.label} labelId={labelId} action={add} block>
+        <ListEditor
+          rows={v.list.rows}
+          newName={v.list.add ?? undefined}
+          editable={field.editable}
+          labelId={labelId}
+          edit={listEdit}
+          setEdit={setListEdit}
+        />
       </FieldRow>
     );
   }
@@ -532,8 +537,8 @@ function FieldEditor({
   }
 
   return (
-    <FieldRow label={field.label} labelId={labelId} block>
-      <div className={styles.mapGrid} role="group" aria-labelledby={labelId}>
+    <FieldRow label={field.label} labelId={labelId} action={add} block>
+      <div className={styles.grants} role="group" aria-labelledby={labelId}>
         {grants.map((grant, i) => (
           <div key={i} className={styles.grantRow}>
             {field.editable ? (
@@ -604,15 +609,15 @@ function FieldEditor({
                     </option>
                   ))}
                 </select>
-                <button
-                  type="button"
-                  className={styles.sheetRowButton}
-                  title="Remove grant"
-                  aria-label="Remove grant"
-                  onClick={() => setGrantEdit(grants.filter((_, j) => j !== i))}
+                <IconButton
+                  title="Remove"
+                  onClick={(e) => {
+                    focusAddButton(e.currentTarget);
+                    setGrantEdit(grants.filter((_, j) => j !== i));
+                  }}
                 >
-                  {"×"}
-                </button>
+                  <IconClose />
+                </IconButton>
               </>
             ) : (
               <span className="selectable">
@@ -621,44 +626,257 @@ function FieldEditor({
             )}
           </div>
         ))}
-        {field.editable && (
-          <button
-            type="button"
-            className={styles.sheetAddButton}
-            onClick={() =>
-              setGrantEdit([
-                ...grants,
-                {
-                  grantee: makeGrantee("user", ""),
-                  permission: permission_choices[0] ?? "",
-                },
-              ])
-            }
-          >
-            Add grant
-          </button>
-        )}
+        {grants.length === 0 && <div className={styles.none}>None</div>}
       </div>
     </FieldRow>
+  );
+}
+
+function RowValueText({ value }: { value: RowValue }) {
+  const { date_format, time_format } =
+    usePreferences()?.settings?.appearance ?? {};
+  const locale = useLocale();
+  const units = useSizeUnits();
+  if (value.text !== undefined) return visibleName(value.text);
+  if (value.time !== undefined)
+    return formatDateTime(value.time, date_format, time_format, locale);
+  if (value.size !== undefined) return formatBytes(value.size, units, locale);
+  const { head, size } = value.binary;
+  return (
+    <>
+      {formatBytes(size, units, locale)}
+      <span className={styles.hex}>
+        {head.map((b) => b.toString(16).padStart(2, "0")).join(" ")}
+        {size > head.length && " …"}
+      </span>
+    </>
+  );
+}
+
+function ListEditor({
+  rows,
+  newName,
+  editable,
+  labelId,
+  edit,
+  setEdit,
+}: {
+  rows: PropertyRow[];
+  newName?: string;
+  editable: boolean;
+  labelId: string;
+  edit: ListEditState;
+  setEdit: (s: ListEditState) => void;
+}) {
+  const setAdded = (id: number, change: { key?: string; value?: string }) =>
+    setEdit({
+      ...edit,
+      added: edit.added.map((r) => (r.id === id ? { ...r, ...change } : r)),
+    });
+  return (
+    <div className={styles.rows} role="group" aria-labelledby={labelId}>
+      {rows.length === 0 && edit.added.length === 0 && (
+        <div className={styles.none}>None</div>
+      )}
+      {rows.map((row) => {
+        const deleted = edit.deleted.includes(row.key);
+        const label = visibleName(row.label);
+        return (
+          <div
+            key={row.key}
+            className={deleted ? `${styles.row} ${styles.deleted}` : styles.row}
+          >
+            <span
+              className={`${styles.rowName} selectable`}
+              title={visibleName(row.key)}
+            >
+              {label}
+            </span>
+            {editable && row.editable ? (
+              <input
+                type="text"
+                aria-label={label}
+                value={edit.edited[row.key] ?? row.value?.text ?? ""}
+                placeholder={row.value === null ? "(mixed)" : undefined}
+                disabled={deleted}
+                autoComplete="off"
+                autoCorrect="off"
+                onChange={(e) => {
+                  const edited = { ...edit.edited };
+                  // A mixed value edited back to empty = leave alone.
+                  if (row.value === null && e.target.value === "") {
+                    delete edited[row.key];
+                  } else {
+                    edited[row.key] = e.target.value;
+                  }
+                  setEdit({ ...edit, edited });
+                }}
+              />
+            ) : (
+              <span className={`${styles.rowValue} selectable`}>
+                {row.value ? <RowValueText value={row.value} /> : "(mixed)"}
+              </span>
+            )}
+            {editable && row.removable && (
+              <IconButton
+                title={deleted ? `Restore ${label}` : `Remove ${label}`}
+                onClick={() =>
+                  setEdit({
+                    ...edit,
+                    deleted: deleted
+                      ? edit.deleted.filter((k) => k !== row.key)
+                      : [...edit.deleted, row.key],
+                  })
+                }
+              >
+                {deleted ? <IconUndo /> : <IconClose />}
+              </IconButton>
+            )}
+          </div>
+        );
+      })}
+      {edit.added.map((row) => (
+        <div key={row.id} className={styles.row}>
+          <input
+            type="text"
+            autoFocus
+            value={row.key}
+            placeholder={newName}
+            aria-label="New name"
+            autoComplete="off"
+            autoCorrect="off"
+            onChange={(e) => setAdded(row.id, { key: e.target.value })}
+          />
+          <input
+            type="text"
+            value={row.value}
+            placeholder="value"
+            aria-label="New value"
+            autoComplete="off"
+            autoCorrect="off"
+            onChange={(e) => setAdded(row.id, { value: e.target.value })}
+          />
+          <IconButton
+            title="Remove"
+            onClick={(e) => {
+              focusAddButton(e.currentTarget);
+              setEdit({
+                ...edit,
+                added: edit.added.filter((r) => r.id !== row.id),
+              });
+            }}
+          >
+            <IconClose />
+          </IconButton>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function TagsEditor({
+  tags,
+  labelId,
+  edit,
+  setEdit,
+  allocRowId,
+}: {
+  tags: PropertyTag[];
+  labelId: string;
+  edit: ListEditState;
+  setEdit: (s: ListEditState) => void;
+  allocRowId: () => number;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const { chips, draft } = tagChips(tags, edit);
+
+  function remove(name: string) {
+    setEdit(removeTag(tags, edit, name));
+    inputRef.current?.focus();
+  }
+
+  return (
+    <div
+      className={styles.tagField}
+      role="group"
+      aria-labelledby={labelId}
+      onMouseDown={(e) => {
+        // Its empty space is the text field's.
+        if (e.target !== e.currentTarget) return;
+        e.preventDefault();
+        inputRef.current?.focus();
+      }}
+    >
+      {chips.map((chip) => (
+        <span
+          key={chip.name}
+          className={
+            chip.on_all ? styles.tag : `${styles.tag} ${styles.onSome}`
+          }
+          title={chip.on_all ? undefined : "On some of the selection"}
+        >
+          <span
+            className={styles.tagDot}
+            data-color={chip.color ?? undefined}
+          />
+          <span className="selectable">{visibleName(chip.name)}</span>
+          <IconButton
+            title={`Remove ${visibleName(chip.name)}`}
+            onClick={() => remove(chip.name)}
+          >
+            <IconClose />
+          </IconButton>
+        </span>
+      ))}
+      <input
+        ref={inputRef}
+        type="text"
+        value={draft}
+        placeholder="Add tag…"
+        aria-label="Add tag"
+        autoComplete="off"
+        autoCorrect="off"
+        onChange={(e) => setEdit(setDraft(edit, e.target.value))}
+        onBlur={() => {
+          if (draft) setEdit(commitDraft(edit, allocRowId()));
+        }}
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return;
+          if ((e.key === "Enter" || e.key === ",") && draft.trim()) {
+            e.preventDefault();
+            setEdit(commitDraft(edit, allocRowId()));
+          } else if (e.key === "Backspace" && !draft && chips.length > 0) {
+            e.preventDefault();
+            remove(chips[chips.length - 1].name);
+          }
+        }}
+      />
+    </div>
   );
 }
 
 function FieldRow({
   label,
   labelId,
+  action,
   block,
   children,
 }: {
   label: string;
   labelId?: string;
+  /// Beside the label.
+  action?: React.ReactNode;
   block?: boolean;
   children: React.ReactNode;
 }) {
   return (
     <div className={block ? styles.sheetFieldBlock : styles.sheetFieldRow}>
-      <span id={labelId} className={styles.sheetFieldLabel}>
-        {label}
-      </span>
+      {label && (
+        <div className={styles.sheetFieldLabel}>
+          <span id={labelId}>{label}</span>
+          {action}
+        </div>
+      )}
       {children}
     </div>
   );

@@ -258,6 +258,7 @@ mod macos {
         fn acl_copy_ext(buf: *mut c_void, acl: *mut c_void, size: isize) -> isize;
         fn acl_copy_int(buf: *const c_void) -> *mut c_void;
         fn acl_free(acl: *mut c_void) -> c_int;
+        fn acl_to_text(acl: *mut c_void, len: *mut isize) -> *mut c_char;
     }
     struct Acl(*mut c_void);
     impl Drop for Acl {
@@ -298,6 +299,30 @@ mod macos {
             })
         }
     }
+    /// As `acl_to_text` has it; empty for a file without one.
+    pub(in crate::vfs) fn acl_text(path: &std::path::Path) -> Result<String, Error> {
+        let path =
+            CString::new(path.as_os_str().as_bytes()).map_err(|e| Error::custom(e.to_string()))?;
+        unsafe {
+            let acl = Acl(acl_get_link_np(path.as_ptr(), 0x100));
+            if acl.0.is_null() {
+                let e = std::io::Error::last_os_error();
+                return match e.raw_os_error() {
+                    Some(libc::ENOENT) => Ok(String::new()),
+                    _ => Err(e.into()),
+                };
+            }
+            let text = acl_to_text(acl.0, std::ptr::null_mut());
+            if text.is_null() {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            let copy = std::ffi::CStr::from_ptr(text)
+                .to_string_lossy()
+                .into_owned();
+            acl_free(text.cast());
+            Ok(copy)
+        }
+    }
     pub(super) fn write(path: &std::path::Path, format: &str, data: &[u8]) -> Result<(), Error> {
         if format != "macos.extended-acl" {
             return Err(Error::not_supported());
@@ -317,6 +342,8 @@ mod macos {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(super) use macos::acl_text;
 #[cfg(target_os = "macos")]
 use macos::{read as acl_read, write as acl_write};
 #[cfg(windows)]

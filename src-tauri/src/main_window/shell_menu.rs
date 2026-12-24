@@ -64,6 +64,45 @@ pub async fn show_shell_context_menu(
         .map_err(Error::Custom)
 }
 
+/// Explorer's property sheet for a file on this computer, at its Security
+/// page. It runs by itself; this returns once it is up.
+pub async fn show_security_page(
+    ctx: &MainWindowContext,
+    path: &newt_common::path::Path,
+) -> Result<(), Error> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::{SHOP_FILEPATH, SHObjectProperties};
+
+    // As above, no verbatim prefix.
+    let native = path.launch_cwd();
+    let window = ctx.window();
+    let hwnd = window.hwnd()?.0 as isize;
+    let (tx, rx) = tokio::sync::oneshot::channel();
+    window
+        .run_on_main_thread(move || {
+            let _com = ComInit::new();
+            let name: Vec<u16> = native.as_os_str().encode_wide().chain(Some(0)).collect();
+            // SAFETY: hwnd is this window's handle, and both names are
+            // NUL-terminated.
+            let shown = unsafe {
+                SHObjectProperties(
+                    hwnd as _,
+                    SHOP_FILEPATH as u32,
+                    name.as_ptr(),
+                    windows_sys::w!("Security"),
+                )
+            };
+            let _ = tx.send(shown != 0);
+        })
+        .map_err(|e| Error::Custom(format!("run_on_main_thread: {e}")))?;
+    match rx.await {
+        Ok(true) => Ok(()),
+        _ => Err(Error::Custom(
+            "Windows couldn't open its security page for this file".into(),
+        )),
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Native plumbing (main thread only)
 // ---------------------------------------------------------------------------

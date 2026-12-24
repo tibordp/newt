@@ -198,7 +198,7 @@ pub async fn dialog(
                     // stattable objects (not S3-style synthetic prefixes).
                     let sheet = if descriptor
                         .as_ref()
-                        .is_some_and(|d| d.has_extended_properties() && d.can_stat_directories())
+                        .is_some_and(|d| !d.property_tabs().is_empty() && d.can_stat_directories())
                     {
                         PropertySheetState::Loading {
                             fetch: SheetFetch::start(
@@ -236,7 +236,7 @@ pub async fn dialog(
                     let fs_stats = at_volume_root.then_some(stats).flatten();
 
                     ModalDataKind::Properties {
-                        paths: vec![target],
+                        paths: vec![target.clone()],
                         can_set_metadata,
                         name,
                         size: dir_entry.and_then(|f| f.size),
@@ -260,7 +260,9 @@ pub async fn dialog(
                         created: SharedTime::of(dir_entry.map(|f| f.created)),
                         can_set_created: descriptor.as_ref().is_some_and(|d| d.can_set_created()),
                         changed: SharedTime::of(dir_entry.map(|f| f.changed)),
+                        sheet_tabs: sheet_tabs(&ctx, &sheet, target.vfs_id),
                         sheet,
+                        has_security_page: has_security_page(&ctx, target.vfs_id),
                         fs_stats,
                     }
                 }
@@ -324,6 +326,8 @@ pub async fn dialog(
                         can_set_created: false,
                         changed: None,
                         sheet: PropertySheetState::Hidden,
+                        sheet_tabs: Vec::new(),
+                        has_security_page: false,
                         fs_stats,
                     }
                 }
@@ -352,10 +356,9 @@ pub async fn dialog(
                     // Sheet capability follows the *dereferenced* paths'
                     // VFS — a search-result entry gets its source VFS's
                     // sheet, not the search VFS's.
-                    let sheet_descriptor = ctx
-                        .vfs_info()
-                        .ok()
-                        .and_then(|vi| vi.descriptor(paths[0].vfs_id));
+                    let sheet_vfs = paths[0].vfs_id;
+                    let sheet_descriptor =
+                        ctx.vfs_info().ok().and_then(|vi| vi.descriptor(sheet_vfs));
 
                     // Look up entries by *in-pane* identity (key) rather
                     // than basename — flat search results may share names.
@@ -451,7 +454,7 @@ pub async fn dialog(
                     // apply still targets the whole selection, so recursive
                     // prefix apply keeps working.
                     let sheet = match sheet_descriptor {
-                        Some(d) if d.has_extended_properties() => {
+                        Some(d) if !d.property_tabs().is_empty() => {
                             let sheet_paths: Vec<_> = if d.can_stat_directories() {
                                 paths.iter().map(|p| p.path.clone()).collect()
                             } else {
@@ -467,7 +470,7 @@ pub async fn dialog(
                                 PropertySheetState::Hidden
                             } else {
                                 PropertySheetState::Loading {
-                                    fetch: SheetFetch::start(&ctx, paths[0].vfs_id, sheet_paths)?,
+                                    fetch: SheetFetch::start(&ctx, sheet_vfs, sheet_paths)?,
                                 }
                             }
                         }
@@ -499,7 +502,9 @@ pub async fn dialog(
                         created: SharedTime::of(files.iter().map(|f| f.created)),
                         can_set_created: descriptor.as_ref().is_some_and(|d| d.can_set_created()),
                         changed: SharedTime::of(files.iter().map(|f| f.changed)),
+                        sheet_tabs: sheet_tabs(&ctx, &sheet, sheet_vfs),
                         sheet,
+                        has_security_page: files.len() == 1 && has_security_page(&ctx, sheet_vfs),
                         fs_stats: None,
                     }
                 }
@@ -1181,6 +1186,51 @@ pub async fn batch_rename_start(ctx: MainWindowContext, rule: Rule) -> Result<()
         gs.close_modal();
         Ok(())
     })
+}
+
+/// The tabs of an open dialog's sheet.
+fn sheet_tabs(ctx: &MainWindowContext, sheet: &PropertySheetState, vfs_id: VfsId) -> Vec<String> {
+    if matches!(sheet, PropertySheetState::Hidden) {
+        return Vec::new();
+    }
+    let descriptor = ctx.vfs_info().ok().and_then(|vi| vi.descriptor(vfs_id));
+    descriptor
+        .map(|d| d.property_tabs().iter().map(|t| t.to_string()).collect())
+        .unwrap_or_default()
+}
+
+fn has_security_page(ctx: &MainWindowContext, vfs_id: VfsId) -> bool {
+    cfg!(windows) && ctx.vfs_info().is_ok_and(|vi| vi.is_host_local(vfs_id))
+}
+
+/// Open Windows's own security page for the file the open Properties dialog
+/// is about.
+#[cfg(windows)]
+#[tauri::command]
+#[specta::specta]
+pub async fn show_security_page(ctx: MainWindowContext) -> Result<(), Error> {
+    let path = match &*ctx.modal().0.read() {
+        Some(ModalData {
+            kind:
+                ModalDataKind::Properties {
+                    paths,
+                    has_security_page: true,
+                    ..
+                },
+            ..
+        }) => paths[0].path.clone(),
+        _ => return Ok(()),
+    };
+    crate::main_window::shell_menu::show_security_page(&ctx, &path).await
+}
+
+#[cfg(not(windows))]
+#[tauri::command]
+#[specta::specta]
+pub async fn show_security_page() -> Result<(), Error> {
+    Err(Error::Custom(
+        "The security page is only available on Windows".into(),
+    ))
 }
 
 /// Calculate the size of the folders the open Properties dialog is about.
