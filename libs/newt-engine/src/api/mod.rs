@@ -56,6 +56,7 @@ pub const API_RESOLVE_LINK: Api = Api(309);
 
 pub const API_MOUNT_VFS: Api = Api(400);
 pub const API_UNMOUNT_VFS: Api = Api(401);
+pub const API_ROOT_VFS: Api = Api(402);
 pub const API_VFS_PROGRESS: Api = Api(402);
 
 pub const API_SYSTEM_HOT_PATHS: Api = Api(500);
@@ -603,6 +604,10 @@ impl Dispatcher for VfsMountDispatcher {
                 let request: MountRequest = decode(&req[..]);
                 let ret = self.vfs_manager.mount(request).await;
                 encode(&ret)
+            }
+            API_ROOT_VFS => {
+                let _: () = decode(&req[..]);
+                encode(&self.vfs_manager.root().await)
             }
             API_UNMOUNT_VFS => {
                 let vfs_id: VfsId = decode(&req[..]);

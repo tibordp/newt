@@ -83,6 +83,16 @@ pub struct MountResponse {
     pub origin: Option<VfsPath>,
 }
 
+impl MountResponse {
+    fn of(vfs_id: VfsId, vfs: &dyn Vfs) -> Self {
+        Self {
+            vfs_id,
+            descriptor: super::EncodedDescriptor::new(vfs.descriptor()),
+            origin: vfs.origin().cloned(),
+        }
+    }
+}
+
 /// The host's record of a mounted VFS.
 pub struct MountedVfsInfo {
     pub vfs_id: VfsId,
@@ -102,6 +112,9 @@ impl From<MountResponse> for MountedVfsInfo {
 
 #[async_trait::async_trait]
 pub trait VfsManager: Send + Sync {
+    /// What is mounted at `VfsId::ROOT`: the session's own filesystem, there
+    /// from the start without a request.
+    async fn root(&self) -> Result<MountResponse, Error>;
     async fn mount(&self, request: MountRequest) -> Result<MountResponse, Error>;
     async fn unmount(&self, vfs_id: VfsId) -> Result<(), Error>;
 }
@@ -118,6 +131,14 @@ impl VfsManagerRemote {
 
 #[async_trait::async_trait]
 impl VfsManager for VfsManagerRemote {
+    async fn root(&self) -> Result<MountResponse, Error> {
+        let ret: Result<MountResponse, Error> = self
+            .communicator
+            .invoke(crate::api::API_ROOT_VFS, &())
+            .await?;
+        Ok(ret?)
+    }
+
     async fn mount(&self, request: MountRequest) -> Result<MountResponse, Error> {
         let ret: Result<MountResponse, Error> = self
             .communicator
@@ -261,6 +282,11 @@ impl VfsRegistryManager {
 
 #[async_trait::async_trait]
 impl VfsManager for VfsRegistryManager {
+    async fn root(&self) -> Result<MountResponse, Error> {
+        let (vfs, _) = self.registry.resolve(&VfsPath::root(VfsId::ROOT))?;
+        Ok(MountResponse::of(VfsId::ROOT, vfs.as_ref()))
+    }
+
     async fn mount(&self, request: MountRequest) -> Result<MountResponse, Error> {
         // Allocate the id up front so the mount gets a progress reporter
         // already scoped to its final VfsId. The id isn't visible until
@@ -303,11 +329,7 @@ impl VfsManager for VfsRegistryManager {
             }
         };
 
-        let response = MountResponse {
-            vfs_id,
-            descriptor: super::EncodedDescriptor::new(vfs.descriptor()),
-            origin: vfs.origin().cloned(),
-        };
+        let response = MountResponse::of(vfs_id, vfs.as_ref());
         self.registry.insert(vfs_id, vfs);
         Ok(response)
     }

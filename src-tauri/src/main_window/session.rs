@@ -10,8 +10,8 @@ use newt_engine::terminal::TerminalClient;
 use newt_engine::vfs::FileList;
 use newt_engine::vfs::mount::VfsRegistryManager;
 use newt_engine::vfs::{
-    LocalVfs, MountedVfsInfo, NativeFs, NativeFsDescriptor, PathStyle, VfsDescriptor, VfsManager,
-    VfsManagerRemote, VfsRegistry, VfsRegistryFs,
+    LocalVfs, MountedVfsInfo, NativeFs, VfsDescriptor, VfsManager, VfsManagerRemote, VfsRegistry,
+    VfsRegistryFs,
 };
 use newt_rpc::Communicator;
 use parking_lot::RwLock;
@@ -1321,7 +1321,8 @@ pub(super) async fn connect(
     {
         state.display_options.0.write().active_pane = active;
     }
-    let (left_start, right_start) = tokio::join!(
+    let (root, left_start, right_start) = tokio::join!(
+        services.vfs_manager.root(),
         resolve_pane_start(&*services.shell_service, explicit_left, seed_left),
         resolve_pane_start(&*services.shell_service, explicit_right, seed_right),
     );
@@ -1330,25 +1331,8 @@ pub(super) async fn connect(
         .clone()
         .map(|p| p.map_or(default_dir.clone(), |p| p.dir));
 
-    // The root isn't mounted through the manager, so no response describes
-    // it. A remote one is taken to be Unix.
-    let mut root_descriptor = NativeFsDescriptor::this_machine();
-    if connection_target.is_remote() {
-        root_descriptor.fs = NativeFs {
-            style: PathStyle::Unix,
-            streams: Default::default(),
-            sets_created: false,
-        };
-    }
-    let mut initial_mounted = HashMap::new();
-    initial_mounted.insert(
-        VfsId::ROOT,
-        MountedVfsInfo {
-            vfs_id: VfsId::ROOT,
-            descriptor: Arc::new(root_descriptor),
-            origin: None,
-        },
-    );
+    let mut initial_mounted: HashMap<VfsId, MountedVfsInfo> =
+        HashMap::from([(VfsId::ROOT, root?.into())]);
 
     // For remote sessions, mount the remote VFS so the user can browse
     // the client-local filesystem from within the remote session.
