@@ -3270,11 +3270,13 @@ async fn read_back_tar(bytes: &[u8], name: &str) -> std::collections::BTreeMap<S
     let upstream = MockVfs::builder().file(&path, bytes).build();
     let reporter: Arc<dyn crate::vfs::ProgressReporter> =
         Arc::new(ScopedReporter::new(Arc::new(NoopProgressSink), VfsId(1)));
+    let origin_display =
+        crate::vfs::OriginDisplay::new(upstream.descriptor(), &PathBuf::from_wire_str(&path));
     let vfs = Arc::new(TarArchiveVfs::new(
         upstream,
         PathBuf::from_wire_str(&path),
         VfsPath::root(VfsId(1)),
-        Vec::new(),
+        origin_display,
         reporter,
     ));
 
@@ -3408,11 +3410,13 @@ async fn read_back_7z(
         Arc::new(ScopedReporter::new(Arc::new(NoopProgressSink), VfsId(1)));
     let askpass: Arc<dyn crate::askpass::AskpassProvider> =
         Arc::new(Password(password.map(str::to_owned)));
+    let origin_display =
+        crate::vfs::OriginDisplay::new(upstream.descriptor(), &PathBuf::from_wire_str("/out.7z"));
     let vfs = Arc::new(SevenZArchiveVfs::new(
         upstream,
         PathBuf::from_wire_str("/out.7z"),
         VfsPath::root(VfsId(1)),
-        Vec::new(),
+        origin_display,
         "out.7z".to_string(),
         Some(askpass),
         reporter,

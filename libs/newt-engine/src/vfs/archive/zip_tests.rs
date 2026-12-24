@@ -147,7 +147,7 @@ impl crate::vfs::VfsRandomReader for CountingRandomReader {
 
 #[async_trait]
 impl Vfs for CountingVfs {
-    fn descriptor(&self) -> &'static dyn VfsDescriptor {
+    fn descriptor(&self) -> &dyn VfsDescriptor {
         self.inner.descriptor()
     }
 

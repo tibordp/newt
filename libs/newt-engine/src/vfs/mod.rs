@@ -11,6 +11,7 @@ pub mod gitignore;
 pub mod local;
 pub(crate) mod local_attributes;
 pub mod mount;
+pub mod native_fs;
 pub mod origin;
 pub mod path_style;
 mod pipelined_read;
@@ -25,23 +26,22 @@ mod trash;
 pub mod volume;
 pub mod walk;
 
-pub use agent::{AGENT_VFS_DESCRIPTOR, AgentVfsDescriptor};
 pub use archive::{
-    ArchiveFormat, CompressedFileVfs, SevenZArchiveVfs, TarArchiveVfs, ZipArchiveVfs,
+    ArchiveFormat, CompressedFileVfs, SevenZArchiveVfs, TarArchiveVfs, TarArchiveVfsDescriptor,
+    ZipArchiveVfs,
 };
 pub use background_job::{BackgroundJob, ConsumerGuard, JobHandle, JobStatus, RestartPolicy};
 pub use change_notifier::VfsChangeNotifier;
 pub use disc::DiscVfs;
 pub use file::{File, FileChunk, FileList, FsStats, Mode, Symlink, ToUnix, UserGroup};
-pub use local::{LOCAL_VFS_DESCRIPTOR, LocalVfs, LocalVfsDescriptor};
+pub use local::LocalVfs;
 pub use mount::{
     MountContext, MountRequest, MountResponse, MountedVfsInfo, SNIFF_LEN, SftpAskpass, VfsManager,
     VfsManagerRemote, VfsRegistryManager, sniff_mount_request,
 };
-pub use path_style::{
-    NamedStreams, PathStyle, host_mount_meta, mount_meta_kind, mount_meta_label,
-    mount_named_streams, relabel_mount_meta, unix_breadcrumbs, unix_display_path,
-};
+pub use native_fs::{NativeFs, NativeFsDescriptor, Reach};
+pub use origin::OriginDisplay;
+pub use path_style::{NamedStreams, PathStyle, unix_breadcrumbs, unix_display_path};
 pub use progress::{
     NoopProgressSink, ProgressReporter, RemoteProgressSink, ScopedReporter, VfsProgress,
     VfsProgressSink,
@@ -50,12 +50,10 @@ pub use properties::{
     PropertyChange, PropertyField, PropertyFieldValue, PropertyGrant, PropertyGrantee,
     PropertyGroup, PropertyPatch, PropertyPatchOp, PropertySheet, PropertyValuePatch, fold_sheets,
 };
-pub use registry::{
-    RegisteredDescriptor, VfsRegistry, VfsRegistryFs, all_descriptors, lookup_descriptor,
-};
-pub use remote::{REMOTE_VFS_DESCRIPTOR, RemoteVfs, RemoteVfsDescriptor};
+pub use registry::{EncodedDescriptor, VfsRegistry, VfsRegistryFs, VfsType, vfs_type, vfs_types};
+pub use remote::RemoteVfs;
 pub use s3::{S3Credentials, S3Vfs, S3VfsDescriptor};
-pub use search::{SEARCH_VFS_DESCRIPTOR, SearchParams, SearchVfs, SearchVfsDescriptor};
+pub use search::{SearchParams, SearchVfs, SearchVfsDescriptor};
 pub use sftp::SftpVfs;
 pub use volume::{RootInfo, VolumeInfo, VolumeKind};
 
@@ -115,7 +113,7 @@ pub struct BreadcrumbDetail {
 }
 
 // ---------------------------------------------------------------------------
-// VfsDescriptor — type-level metadata for a VFS implementation
+// VfsDescriptor — what a mounted filesystem is and can do
 // ---------------------------------------------------------------------------
 
 /// Which optional per-entry metadata families a VFS actually populates
@@ -184,10 +182,26 @@ pub enum OriginKind {
     Directory,
 }
 
-pub trait VfsDescriptor: Send + Sync + std::fmt::Debug {
+/// A descriptor's own fields as bytes, for `EncodedDescriptor`.
+pub trait EncodeDescriptor {
+    fn encode(&self) -> Vec<u8>;
+}
+
+impl<T: Serialize> EncodeDescriptor for T {
+    fn encode(&self) -> Vec<u8> {
+        bincode::serialize(self).expect("a descriptor encodes")
+    }
+}
+
+/// One mounted filesystem as its owner describes it: what it can do, and how
+/// its paths look. It holds whatever that takes and does no I/O, so both
+/// sides of a connection have a copy (`EncodedDescriptor`) that answers
+/// alike. What it says is fixed for the mount's lifetime; anything that
+/// changes, or depends on the path, is asked of the `Vfs`.
+pub trait VfsDescriptor: EncodeDescriptor + Send + Sync + std::fmt::Debug {
+    /// `VfsType::name`.
     fn type_name(&self) -> &'static str;
-    fn display_name(&self) -> &'static str;
-    fn auto_mount_request(&self) -> Option<MountRequest>;
+    fn display_name(&self) -> &str;
 
     // --- Browse ---
     fn can_watch(&self) -> bool;
@@ -205,12 +219,12 @@ pub trait VfsDescriptor: Send + Sync + std::fmt::Debug {
     fn can_write_range(&self) -> bool;
     fn can_set_metadata(&self) -> bool;
     /// Whether `Vfs::set_metadata` takes `VfsMetadata::created`.
-    fn can_set_created(&self, _mount_meta: &[u8]) -> bool {
+    fn can_set_created(&self) -> bool {
         false
     }
     /// Whether an owner or group can be set by account name
     /// (`Attribute::OwnerName` / `GroupName`), not only by number.
-    fn can_set_owner_by_name(&self, _mount_meta: &[u8]) -> bool {
+    fn can_set_owner_by_name(&self) -> bool {
         false
     }
 
@@ -313,13 +327,19 @@ pub trait VfsDescriptor: Send + Sync + std::fmt::Debug {
     /// mounted with — cmd+f on it reopens the search dialog pre-filled
     /// with these (rooted at `origin`) instead of starting a nested
     /// search. `None` for everything else.
-    fn search_params(&self, _mount_meta: &[u8]) -> Option<search::SearchParams> {
+    fn search_params(&self) -> Option<search::SearchParams> {
         None
     }
 
     // --- Display ---
-    fn format_path(&self, path: &Path, mount_meta: &[u8]) -> String;
-    fn breadcrumbs(&self, path: &Path, mount_meta: &[u8]) -> Vec<Breadcrumb>;
+    /// How a path typed here splits into names, and which names are valid.
+    /// Everything but a machine's own filesystem is `/`-separated,
+    /// whatever machine it is mounted on.
+    fn path_style(&self) -> PathStyle {
+        PathStyle::Unix
+    }
+    fn format_path(&self, path: &Path) -> String;
+    fn breadcrumbs(&self, path: &Path) -> Vec<Breadcrumb>;
 
     /// Logical parent of `path` within this VFS, or `None` if the path is
     /// at a root the user can't navigate above. Consulted by the pane's
@@ -329,7 +349,7 @@ pub trait VfsDescriptor: Send + Sync + std::fmt::Debug {
     /// above a drive or share root.
     ///
     /// Default: pop one component; `None` only when already at the root.
-    fn navigable_parent(&self, path: &Path, _mount_meta: &[u8]) -> Option<PathBuf> {
+    fn navigable_parent(&self, path: &Path) -> Option<PathBuf> {
         path.parent().map(Path::to_owned)
     }
 
@@ -348,10 +368,10 @@ pub trait VfsDescriptor: Send + Sync + std::fmt::Debug {
     /// `..` down does, by construction. The walk is bounded by the path's
     /// own depth — a `navigable_parent` step never lengthens a path, so
     /// the bound is only ever reached at the root.
-    fn root_of(&self, path: &Path, mount_meta: &[u8]) -> PathBuf {
+    fn root_of(&self, path: &Path) -> PathBuf {
         let mut current = path.to_owned();
         for _ in 0..path.components().count() {
-            match self.navigable_parent(&current, mount_meta) {
+            match self.navigable_parent(&current) {
                 Some(parent) => current = parent,
                 None => break,
             }
@@ -363,7 +383,7 @@ pub trait VfsDescriptor: Send + Sync + std::fmt::Debug {
     /// filesystem, split into drives and shares — the VFS selector lists
     /// each of its [`Vfs::roots`] as a drive, and the FS is entered on one
     /// of them rather than at the unlistable `\\?\` position.
-    fn has_unified_root(&self, _mount_meta: &[u8]) -> bool {
+    fn has_unified_root(&self) -> bool {
         true
     }
 
@@ -372,27 +392,26 @@ pub trait VfsDescriptor: Send + Sync + std::fmt::Debug {
     /// Returns None if this VFS doesn't claim the input.
     /// Returns `Exact` for scoped matches (e.g., S3 mount scoped to a specific
     /// bucket), `Generic` for prefix matches (e.g., unscoped S3 mount).
-    fn try_parse_display_path(&self, input: &str, mount_meta: &[u8]) -> Option<DisplayPathMatch>;
+    fn try_parse_display_path(&self, input: &str) -> Option<DisplayPathMatch>;
 
-    /// Human-readable label for a mounted instance, derived from mount_meta.
-    /// E.g. for SFTP this returns the hostname. Shown in the VFS selector
-    /// next to the VFS display name.
-    fn mount_label(&self, _mount_meta: &[u8]) -> Option<String> {
+    /// Human-readable label for a mounted instance, e.g. the host for SFTP.
+    /// Shown in the VFS selector next to the VFS display name.
+    fn mount_label(&self) -> Option<String> {
         None
     }
 
     /// Which optional metadata families this VFS populates (see
     /// [`MetadataTraits`]). Default: none — right for S3,
     /// zip archives, and search results.
-    fn metadata_traits(&self, _mount_meta: &[u8]) -> MetadataTraits {
+    fn metadata_traits(&self) -> MetadataTraits {
         MetadataTraits::default()
     }
 
     /// Where the named stream `name` of the file at `path` goes when
     /// written here. `NotSupported` where the filesystem keeps no such
     /// streams. Default: none.
-    fn stream_path(&self, path: &Path, name: &str, mount_meta: &[u8]) -> Result<PathBuf, Error> {
-        let _ = (path, name, mount_meta);
+    fn stream_path(&self, path: &Path, name: &str) -> Result<PathBuf, Error> {
+        let _ = (path, name);
         Err(Error::not_supported())
     }
 }
@@ -508,7 +527,7 @@ pub enum RevalidationOutcome {
     /// can rely on previously-observed structure.
     Fresh,
     /// The VFS detected drift and rebuilt internal state in place. The
-    /// VFS identity (`VfsId`, `mount_meta`, `origin`) is preserved, but
+    /// VFS identity (`VfsId`, descriptor, `origin`) is preserved, but
     /// any cached file listings / annotations / sizes the host or enrichers
     /// kept across the previous and current visit must be considered
     /// stale.
@@ -552,12 +571,9 @@ impl From<Vec<File>> for VfsFileList {
 #[async_trait::async_trait]
 pub trait Vfs: Send + Sync {
     // --- Descriptor ---
-    fn descriptor(&self) -> &'static dyn VfsDescriptor;
+    fn descriptor(&self) -> &dyn VfsDescriptor;
     fn origin(&self) -> Option<&VfsPath> {
         None
-    }
-    fn mount_meta(&self) -> Vec<u8> {
-        Vec::new()
     }
     /// The VFS was unmounted: stop its background work for good. It isn't
     /// dropped yet if a call in flight still holds it, and that call
@@ -600,7 +616,7 @@ pub trait Vfs: Send + Sync {
     /// on a path inside this VFS that wasn't its previous location — so a
     /// VFS that caches external state (an archive's central directory, an
     /// SFTP connection, etc.) can detect drift and rebuild that state
-    /// without losing the mount's identity (`VfsId`, `mount_meta`,
+    /// without losing the mount's identity (`VfsId`, descriptor,
     /// `origin`).
     ///
     /// VFSes that have something to do here must also override

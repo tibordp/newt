@@ -7,137 +7,10 @@ use newt_common::path::Path;
 use newt_rpc::{Communicator, StreamId, StreamReceiver, StreamSender};
 
 use super::{
-    Breadcrumb, DisplayPathMatch, PathStyle, RegisteredDescriptor, Vfs, VfsAsyncWriter,
-    VfsDescriptor, VfsMetadata, VfsSpaceInfo,
+    NativeFs, NativeFsDescriptor, Reach, Vfs, VfsAsyncWriter, VfsDescriptor, VfsMetadata,
+    VfsSpaceInfo,
 };
 use newt_common::path::PathBuf;
-
-// ---------------------------------------------------------------------------
-// RemoteVfsDescriptor
-// ---------------------------------------------------------------------------
-
-#[derive(Debug)]
-pub struct RemoteVfsDescriptor;
-
-impl VfsDescriptor for RemoteVfsDescriptor {
-    fn type_name(&self) -> &'static str {
-        "remote"
-    }
-    fn display_name(&self) -> &'static str {
-        "Remote"
-    }
-    fn auto_mount_request(&self) -> Option<super::MountRequest> {
-        None
-    }
-    fn can_watch(&self) -> bool {
-        true
-    }
-    fn can_read(&self) -> bool {
-        true
-    }
-    fn can_overwrite(&self) -> bool {
-        true
-    }
-    fn can_create_directory(&self) -> bool {
-        true
-    }
-    fn can_create_symlink(&self) -> bool {
-        true
-    }
-    fn can_touch(&self) -> bool {
-        true
-    }
-    fn can_truncate(&self) -> bool {
-        true
-    }
-    fn can_write_range(&self) -> bool {
-        true
-    }
-    fn can_set_metadata(&self) -> bool {
-        true
-    }
-    fn can_remove(&self) -> bool {
-        true
-    }
-    fn can_remove_tree(&self) -> bool {
-        false
-    }
-    fn can_trash(&self) -> bool {
-        true
-    }
-    fn has_symlinks(&self) -> bool {
-        true
-    }
-    fn can_stat_directories(&self) -> bool {
-        true
-    }
-    fn can_fs_stats(&self) -> bool {
-        true
-    }
-    fn can_rename(&self) -> bool {
-        true
-    }
-    fn can_copy_within(&self) -> bool {
-        true
-    }
-    fn can_hard_link(&self) -> bool {
-        true
-    }
-
-    fn format_path(&self, path: &Path, mount_meta: &[u8]) -> String {
-        // Identical path shape to `LocalVfsDescriptor`; the style is
-        // whatever the proxied end stamped into `mount_meta` (Unix for
-        // every remote in scope, the client's OS for a client-local FS
-        // exposed back into a remote session).
-        super::path_style::local_display_path(path, PathStyle::from_mount_meta(mount_meta))
-    }
-
-    fn breadcrumbs(&self, path: &Path, mount_meta: &[u8]) -> Vec<Breadcrumb> {
-        super::path_style::local_breadcrumbs(path, PathStyle::from_mount_meta(mount_meta))
-    }
-
-    fn navigable_parent(&self, path: &Path, mount_meta: &[u8]) -> Option<PathBuf> {
-        super::path_style::navigable_parent(path, PathStyle::from_mount_meta(mount_meta))
-    }
-
-    fn has_unified_root(&self, mount_meta: &[u8]) -> bool {
-        super::path_style::unified_root_from_meta(mount_meta)
-    }
-
-    fn try_parse_display_path(&self, input: &str, mount_meta: &[u8]) -> Option<DisplayPathMatch> {
-        // Windows syntax is distinctive (`C:\…`, `\\server\share`), and a
-        // Windows-styled client-local mount is the only place it can mean
-        // anything in a Unix-rooted remote session — so claim it here and
-        // Ctrl+L / Shift+<drive> land on the right VFS. Unix-style input
-        // deliberately stays unclaimed: it belongs to the session root via
-        // shell expansion on the agent.
-        if PathStyle::from_mount_meta(mount_meta) != PathStyle::Windows {
-            return None;
-        }
-        Some(DisplayPathMatch::exact(
-            newt_common::path::PathBuf::from_typed_display(input)?,
-        ))
-    }
-
-    fn metadata_traits(&self, mount_meta: &[u8]) -> super::MetadataTraits {
-        super::path_style::metadata_traits_from_meta(mount_meta)
-    }
-
-    fn stream_path(&self, path: &Path, name: &str, mount_meta: &[u8]) -> Result<PathBuf, Error> {
-        super::path_style::stream_path(path, name, super::mount_named_streams(mount_meta))
-    }
-
-    fn can_set_created(&self, mount_meta: &[u8]) -> bool {
-        super::path_style::sets_created_from_meta(mount_meta)
-    }
-
-    fn can_set_owner_by_name(&self, mount_meta: &[u8]) -> bool {
-        PathStyle::from_mount_meta(mount_meta) == PathStyle::Unix
-    }
-}
-
-pub static REMOTE_VFS_DESCRIPTOR: RemoteVfsDescriptor = RemoteVfsDescriptor;
-inventory::submit!(RegisteredDescriptor(&REMOTE_VFS_DESCRIPTOR));
 
 // ---------------------------------------------------------------------------
 // RemoteVfs — proxies Vfs calls back to the host over RPC
@@ -145,10 +18,7 @@ inventory::submit!(RegisteredDescriptor(&REMOTE_VFS_DESCRIPTOR));
 
 pub struct RemoteVfs {
     communicator: Communicator,
-    descriptor: &'static dyn VfsDescriptor,
-    /// Owner-supplied: the proxied side describes its own filesystem, so
-    /// the meta arrives with the mount request.
-    mount_meta: Vec<u8>,
+    descriptor: NativeFsDescriptor,
     /// Keeps a spawned sub-agent (process, askpass listener) alive for the
     /// lifetime of the mount. `None` for the host-communicator flavor.
     _connection: Option<super::agent::AgentConnectionGuard>,
@@ -157,25 +27,26 @@ pub struct RemoteVfs {
 impl RemoteVfs {
     /// Build a `RemoteVfs` from a `MountRequest::Remote`. Pulls the host
     /// communicator (set up at session start by the agent) out of the mount
-    /// context; the meta comes with the request — only the host can
-    /// describe its own FS.
+    /// context; `fs` is the host's description of its own filesystem.
     pub fn mount(
         ctx: &crate::vfs::mount::MountContext<'_>,
-        mount_meta: Vec<u8>,
+        fs: NativeFs,
     ) -> Result<std::sync::Arc<Self>, newt_common::Error> {
         let communicator = ctx
             .host_communicator
             .get()
             .ok_or_else(|| newt_common::Error::custom("host communicator not available"))?
             .clone();
-        Ok(std::sync::Arc::new(Self::new(communicator, mount_meta)))
+        Ok(std::sync::Arc::new(Self::new(communicator, fs)))
     }
 
-    pub fn new(communicator: Communicator, mount_meta: Vec<u8>) -> Self {
+    pub fn new(communicator: Communicator, fs: NativeFs) -> Self {
         Self {
             communicator,
-            descriptor: &REMOTE_VFS_DESCRIPTOR,
-            mount_meta,
+            descriptor: NativeFsDescriptor {
+                fs,
+                reach: Reach::Remote,
+            },
             _connection: None,
         }
     }
@@ -184,13 +55,12 @@ impl RemoteVfs {
     /// host: an agent mount. Owns the connection so unmount tears it down.
     pub fn for_agent(
         communicator: Communicator,
-        mount_meta: Vec<u8>,
+        descriptor: NativeFsDescriptor,
         connection: super::agent::AgentConnectionGuard,
     ) -> Self {
         Self {
             communicator,
-            descriptor: &super::agent::AGENT_VFS_DESCRIPTOR,
-            mount_meta,
+            descriptor,
             _connection: Some(connection),
         }
     }
@@ -208,12 +78,8 @@ use crate::api::{
 
 #[async_trait::async_trait]
 impl Vfs for RemoteVfs {
-    fn descriptor(&self) -> &'static dyn VfsDescriptor {
-        self.descriptor
-    }
-
-    fn mount_meta(&self) -> Vec<u8> {
-        self.mount_meta.clone()
+    fn descriptor(&self) -> &dyn VfsDescriptor {
+        &self.descriptor
     }
 
     async fn list_files(

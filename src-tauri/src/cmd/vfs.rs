@@ -1,5 +1,5 @@
 use newt_common::path::{VfsId, VfsPath};
-use newt_engine::vfs::{MountRequest, lookup_descriptor, search::SearchParams};
+use newt_engine::vfs::{MountRequest, search::SearchParams, vfs_type};
 use tauri::Manager;
 
 use crate::common::Error;
@@ -141,8 +141,8 @@ pub async fn mount_search(
         .ok()
         .zip(ctx.panes().get(pane_handle))
         .and_then(|(vi, pane)| {
-            let (desc, meta) = vi.descriptor(pane.path().vfs_id)?;
-            desc.search_params(&meta)
+            let desc = vi.descriptor(pane.path().vfs_id)?;
+            desc.search_params()
         })
         .is_some();
 
@@ -175,15 +175,16 @@ pub async fn switch_vfs(
             None => ctx.vfs_initial_path(id).await,
         }
     } else {
-        let descriptor = lookup_descriptor(&type_name)
-            .ok_or_else(|| Error::Custom(format!("unknown VFS type: {}", type_name)))?;
-        let request = descriptor.auto_mount_request().ok_or_else(|| {
-            Error::Custom(format!(
-                "VFS type {} does not support auto-mount",
-                type_name
-            ))
-        })?;
-        let response = ctx.mount_vfs(request).await?;
+        let request = vfs_type(&type_name)
+            .ok_or_else(|| Error::Custom(format!("unknown VFS type: {}", type_name)))?
+            .auto_mount_request
+            .ok_or_else(|| {
+                Error::Custom(format!(
+                    "VFS type {} does not support auto-mount",
+                    type_name
+                ))
+            })?;
+        let response = ctx.mount_vfs(request()).await?;
         ctx.vfs_initial_path(response.vfs_id).await
     };
 

@@ -1,4 +1,4 @@
-//! Path syntax of a mounted filesystem, carried in `mount_meta`.
+//! Path syntax of a mounted filesystem, as its owner reports it.
 //!
 //! A VFS path is platform-independent (always `/`-separated, Windows
 //! drive/UNC encoded behind the `?` sentinel). But *rendering* one for
@@ -9,20 +9,18 @@
 //! a Linux host exposing its FS into a session on a Windows client the
 //! reverse.
 //!
-//! So the producer of a `Local`/`Remote` mount stamps the style into
-//! `mount_meta`, and `LocalVfsDescriptor` / `RemoteVfsDescriptor` read it
-//! back per call instead of branching on `cfg!(windows)`. Other VFS types
-//! (S3, archive, …) keep their own `mount_meta` meaning — only these two
-//! descriptors interpret it as a `PathStyle`.
+//! So the owner of the filesystem reports the style (`NativeFs`), and
+//! `NativeFsDescriptor` renders by it instead of branching on
+//! `cfg!(windows)`.
 
 use serde::{Deserialize, Serialize};
 
 use newt_common::Error;
-
-use super::{Breadcrumb, MetadataTraits};
 use newt_common::path::{Path, PathBuf};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+use super::Breadcrumb;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub enum PathStyle {
     Unix,
     Windows,
@@ -31,7 +29,7 @@ pub enum PathStyle {
 /// How a filesystem names a file's alternate data, if it keeps any: the
 /// path `stream_path` builds for a stream. Like `PathStyle`, a property of
 /// the side that owns the filesystem.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
 pub enum NamedStreams {
     #[default]
     None,
@@ -77,83 +75,6 @@ pub fn stream_path(path: &Path, name: &str, streams: NamedStreams) -> Result<Pat
     }
 }
 
-/// No version field: the agent is built from the same sources as the
-/// host and bootstrapped per session by content hash, and `mount_meta`
-/// is runtime-only (never persisted), so there is no version drift to
-/// guard against — only platform-shape differences, which is exactly
-/// what it carries. It holds what is fixed for the mount's lifetime;
-/// anything that changes under it (a Windows filesystem's drives) is
-/// asked of the filesystem when needed (`Vfs::roots`).
-#[derive(Serialize, Deserialize)]
-struct MountMeta {
-    style: PathStyle,
-    streams: NamedStreams,
-    /// Whether the filesystem lets a file's created time be set.
-    sets_created: bool,
-    /// Human-readable mount target (agent mounts: the container name,
-    /// host, or pod). `None` for style-only metas.
-    label: Option<String>,
-    /// Transport kind shown as the VFS display name (agent mounts:
-    /// "Docker", "SSH", …). `None` for style-only metas.
-    kind: Option<String>,
-}
-
-/// Whether the OS this process was compiled for can set a file's created
-/// time; Linux only reports it.
-pub(super) const HOST_SETS_CREATED: bool = cfg!(any(target_os = "macos", windows));
-
-/// The `mount_meta` of this process's own filesystem.
-pub fn host_mount_meta() -> Vec<u8> {
-    encode_mount_meta(PathStyle::host(), NamedStreams::host(), HOST_SETS_CREATED)
-}
-
-fn encode_mount_meta(style: PathStyle, streams: NamedStreams, sets_created: bool) -> Vec<u8> {
-    bincode::serialize(&MountMeta {
-        style,
-        streams,
-        sets_created,
-        label: None,
-        kind: None,
-    })
-    .expect("mount_meta encodes")
-}
-
-/// `meta`, as its owner reported it, with the display strings the mounting
-/// side gives it (see `MountMeta::kind` / `MountMeta::label`).
-pub fn relabel_mount_meta(meta: &[u8], kind: &str, label: &str) -> Vec<u8> {
-    let mut meta: MountMeta = bincode::deserialize(meta).expect("mount_meta from the owner");
-    meta.kind = Some(kind.to_string());
-    meta.label = Some(label.to_string());
-    bincode::serialize(&meta).expect("mount_meta encodes")
-}
-
-/// The stream convention from `mount_meta`; `None` for a style-only meta.
-pub fn mount_named_streams(meta: &[u8]) -> NamedStreams {
-    bincode::deserialize::<MountMeta>(meta)
-        .map(|m| m.streams)
-        .unwrap_or_default()
-}
-
-/// Whether `mount_meta` says created times can be set; not for a
-/// style-only meta.
-pub fn sets_created_from_meta(meta: &[u8]) -> bool {
-    bincode::deserialize::<MountMeta>(meta).is_ok_and(|m| m.sets_created)
-}
-
-/// The display label from `mount_meta`, if one was recorded.
-pub fn mount_meta_label(meta: &[u8]) -> Option<String> {
-    bincode::deserialize::<MountMeta>(meta)
-        .ok()
-        .and_then(|m| m.label)
-}
-
-/// The transport-kind display name from `mount_meta`, if one was recorded.
-pub fn mount_meta_kind(meta: &[u8]) -> Option<String> {
-    bincode::deserialize::<MountMeta>(meta)
-        .ok()
-        .and_then(|m| m.kind)
-}
-
 impl PathStyle {
     /// The style of the OS this process was compiled for. Use **only**
     /// where the filesystem genuinely is this process's own (a real
@@ -181,28 +102,11 @@ impl PathStyle {
             PathStyle::Windows => &['/', '\\'],
         }
     }
-
-    /// Encode for `mount_meta`, style only.
-    pub fn encode(self) -> Vec<u8> {
-        encode_mount_meta(self, NamedStreams::None, false)
-    }
-
-    /// Decode from `mount_meta`. Empty / legacy / unparseable ⇒ `Unix`:
-    /// every remote in scope is Unix, and a Unix render of a Unix path is
-    /// correct, so this is the safe default.
-    pub fn from_mount_meta(meta: &[u8]) -> PathStyle {
-        if meta.is_empty() {
-            return PathStyle::Unix;
-        }
-        bincode::deserialize::<MountMeta>(meta)
-            .map(|m| m.style)
-            .unwrap_or(PathStyle::Unix)
-    }
 }
 
 // ---------------------------------------------------------------------------
 // Style-driven rendering: display paths, breadcrumbs, parents. Shared by
-// every descriptor whose paths are host-shaped (`Local`/`Remote`/`Agent`)
+// `NativeFsDescriptor`, whose paths are shaped by the machine
 // or plain Unix-shaped (SFTP, S3, archives, …).
 // ---------------------------------------------------------------------------
 
@@ -359,8 +263,7 @@ pub fn local_breadcrumbs(path: &Path, style: PathStyle) -> Vec<Breadcrumb> {
 }
 
 /// Logical parent of a host-shaped path, honouring Windows drive/share
-/// roots. Shared by `LocalVfsDescriptor` and `RemoteVfsDescriptor` (the
-/// path shape is identical; only the `mount_meta`-derived style differs).
+/// roots.
 pub fn navigable_parent(path: &Path, style: PathStyle) -> Option<PathBuf> {
     match style {
         PathStyle::Unix => path.parent().map(Path::to_owned),
@@ -389,31 +292,6 @@ pub fn navigable_parent(path: &Path, style: PathStyle) -> Option<PathBuf> {
             }
         }
     }
-}
-
-/// `MetadataTraits` for a `Local`/`Remote`/`Agent` mount, decided by the
-/// path style recorded in `mount_meta`.
-pub fn metadata_traits_from_meta(mount_meta: &[u8]) -> MetadataTraits {
-    match PathStyle::from_mount_meta(mount_meta) {
-        PathStyle::Unix => MetadataTraits {
-            unix_owner: true,
-            windows_attributes: false,
-        },
-        PathStyle::Windows => MetadataTraits {
-            unix_owner: false,
-            windows_attributes: true,
-        },
-    }
-}
-
-/// Whether a `Local`/`Remote` mount presents one unified `/` root.
-///
-/// This is a property of the *path style*, **not** the number of roots: a
-/// Windows filesystem with only a `C:` drive is still split-root — its
-/// root is `C:\`, never `/` — so counting roots would offer a single-drive
-/// box as one "Local" entry at the unlistable `\\?\` sentinel.
-pub fn unified_root_from_meta(mount_meta: &[u8]) -> bool {
-    PathStyle::from_mount_meta(mount_meta) == PathStyle::Unix
 }
 
 #[cfg(test)]
@@ -467,37 +345,6 @@ mod tests {
                 "{name} {streams:?}"
             );
         }
-    }
-
-    #[test]
-    fn a_relabelled_meta_keeps_what_its_owner_said() {
-        let owner = encode_mount_meta(PathStyle::Windows, NamedStreams::Ntfs, true);
-        let meta = relabel_mount_meta(&owner, "SSH", "box");
-        assert_eq!(PathStyle::from_mount_meta(&meta), PathStyle::Windows);
-        assert_eq!(mount_named_streams(&meta), NamedStreams::Ntfs);
-        assert!(sets_created_from_meta(&meta));
-        assert_eq!(mount_meta_kind(&meta).as_deref(), Some("SSH"));
-        assert_eq!(mount_meta_label(&meta).as_deref(), Some("box"));
-        assert_eq!(
-            mount_named_streams(&PathStyle::Unix.encode()),
-            NamedStreams::None
-        );
-    }
-
-    #[test]
-    fn round_trips() {
-        for s in [PathStyle::Unix, PathStyle::Windows] {
-            assert_eq!(PathStyle::from_mount_meta(&s.encode()), s);
-        }
-    }
-
-    #[test]
-    fn empty_and_garbage_default_to_unix() {
-        assert_eq!(PathStyle::from_mount_meta(&[]), PathStyle::Unix);
-        assert_eq!(
-            PathStyle::from_mount_meta(&[0xff, 0x00, 0x42]),
-            PathStyle::Unix
-        );
     }
 }
 
@@ -557,13 +404,18 @@ mod render_tests {
 /// rather than the filesystem's abstract (and unlistable) `\\?\` root.
 #[cfg(test)]
 mod root_of_tests {
-    use crate::vfs::{LOCAL_VFS_DESCRIPTOR, PathStyle, VfsDescriptor};
+    use crate::vfs::{NativeFsDescriptor, PathStyle, VfsDescriptor};
     use newt_common::path::PathBuf;
 
+    fn descriptor(style: PathStyle) -> NativeFsDescriptor {
+        let mut descriptor = NativeFsDescriptor::this_machine();
+        descriptor.fs.style = style;
+        descriptor
+    }
+
     fn root_of(path: &str, style: PathStyle) -> String {
-        let meta = style.encode();
-        LOCAL_VFS_DESCRIPTOR
-            .root_of(&PathBuf::from_wire_str(path), &meta)
+        descriptor(style)
+            .root_of(&PathBuf::from_wire_str(path))
             .as_wire_str()
             .to_string()
     }
@@ -616,9 +468,9 @@ mod root_of_tests {
             ("/?/UNC/server/share/a/b", PathStyle::Windows),
             ("/home/tibor/src/newt", PathStyle::Unix),
         ] {
-            let meta = style.encode();
+            let descriptor = descriptor(style);
             let mut walked = PathBuf::from_wire_str(path);
-            while let Some(parent) = LOCAL_VFS_DESCRIPTOR.navigable_parent(&walked, &meta) {
+            while let Some(parent) = descriptor.navigable_parent(&walked) {
                 walked = parent;
             }
             assert_eq!(walked.as_wire_str(), root_of(path, style), "{path}");

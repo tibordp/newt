@@ -75,7 +75,7 @@ fn leaf_name_separators(ctx: &MainWindowContext, destination: &VfsPath) -> Strin
     ctx.vfs_info()
         .ok()
         .and_then(|vi| vi.descriptor(destination.vfs_id))
-        .map(|(_, meta)| PathStyle::from_mount_meta(&meta))
+        .map(|desc| desc.path_style())
         .unwrap_or(PathStyle::Unix)
         .separators()
         .iter()
@@ -128,7 +128,7 @@ pub async fn dialog(
         let can_stat = ctx
             .vfs_info()?
             .descriptor(path.vfs_id)
-            .is_some_and(|(d, _)| d.can_set_metadata());
+            .is_some_and(|d| d.can_set_metadata());
         let stat = if can_stat {
             stat_folder(&*ctx.fs()?, path.clone()).await
         } else {
@@ -194,14 +194,14 @@ pub async fn dialog(
                         .vfs_info()
                         .ok()
                         .and_then(|vi| vi.descriptor(pane_path.vfs_id));
-                    let can_set_metadata = descriptor
-                        .as_ref()
-                        .is_some_and(|(d, _)| d.can_set_metadata());
+                    let can_set_metadata =
+                        descriptor.as_ref().is_some_and(|d| d.can_set_metadata());
                     // Directories only carry a sheet where they're real,
                     // stattable objects (not S3-style synthetic prefixes).
-                    let sheet = if descriptor.as_ref().is_some_and(|(d, _)| {
-                        d.has_extended_properties() && d.can_stat_directories()
-                    }) {
+                    let sheet = if descriptor
+                        .as_ref()
+                        .is_some_and(|d| d.has_extended_properties() && d.can_stat_directories())
+                    {
                         sheet_fetch = Some((vec![target.clone()], vec![target.clone()]));
                         PropertySheetState::Loading
                     } else {
@@ -226,9 +226,9 @@ pub async fn dialog(
                         .and_then(|v| v.mount_point.as_deref())
                     {
                         Some(mp) => pane_path.path == newt_common::path::PathBuf::from_wire_str(mp),
-                        None => descriptor.as_ref().is_some_and(|(d, meta)| {
-                            d.navigable_parent(&pane_path.path, meta).is_none()
-                        }),
+                        None => descriptor
+                            .as_ref()
+                            .is_some_and(|d| d.navigable_parent(&pane_path.path).is_none()),
                     };
                     let fs_stats = at_volume_root.then_some(stats).flatten();
 
@@ -250,13 +250,11 @@ pub async fn dialog(
                         group: dir_entry.and_then(|f| f.group.clone()),
                         can_set_owner_by_name: descriptor
                             .as_ref()
-                            .is_some_and(|(d, meta)| d.can_set_owner_by_name(meta)),
+                            .is_some_and(|d| d.can_set_owner_by_name()),
                         modified: SharedTime::of(dir_entry.map(|f| f.modified)),
                         accessed: SharedTime::of(dir_entry.map(|f| f.accessed)),
                         created: SharedTime::of(dir_entry.map(|f| f.created)),
-                        can_set_created: descriptor
-                            .as_ref()
-                            .is_some_and(|(d, meta)| d.can_set_created(meta)),
+                        can_set_created: descriptor.as_ref().is_some_and(|d| d.can_set_created()),
                         changed: SharedTime::of(dir_entry.map(|f| f.changed)),
                         sheet,
                         fs_stats,
@@ -278,7 +276,7 @@ pub async fn dialog(
                     {
                         Some(mp) => newt_common::path::PathBuf::from_wire_str(mp),
                         None => {
-                            let Some((descriptor, mount_meta)) = ctx
+                            let Some(descriptor) = ctx
                                 .vfs_info()
                                 .ok()
                                 .and_then(|vi| vi.descriptor(pane_path.vfs_id))
@@ -286,8 +284,7 @@ pub async fn dialog(
                                 return Ok(());
                             };
                             let mut root = pane_path.path.clone();
-                            while let Some(parent) = descriptor.navigable_parent(&root, &mount_meta)
-                            {
+                            while let Some(parent) = descriptor.navigable_parent(&root) {
                                 root = parent;
                             }
                             root
@@ -344,9 +341,8 @@ pub async fn dialog(
                         .vfs_info()
                         .ok()
                         .and_then(|vi| vi.descriptor(pane.path().vfs_id));
-                    let can_set_metadata = descriptor
-                        .as_ref()
-                        .is_some_and(|(d, _)| d.can_set_metadata());
+                    let can_set_metadata =
+                        descriptor.as_ref().is_some_and(|d| d.can_set_metadata());
 
                     // Sheet capability follows the *dereferenced* paths'
                     // VFS — a search-result entry gets its source VFS's
@@ -442,7 +438,7 @@ pub async fn dialog(
                     // apply still targets the whole selection, so recursive
                     // prefix apply keeps working.
                     let sheet = match sheet_descriptor {
-                        Some((d, _)) if d.has_extended_properties() => {
+                        Some(d) if d.has_extended_properties() => {
                             let sheet_paths: Vec<VfsPath> = if d.can_stat_directories() {
                                 paths.clone()
                             } else {
@@ -482,13 +478,11 @@ pub async fn dialog(
                         group,
                         can_set_owner_by_name: descriptor
                             .as_ref()
-                            .is_some_and(|(d, meta)| d.can_set_owner_by_name(meta)),
+                            .is_some_and(|d| d.can_set_owner_by_name()),
                         modified: SharedTime::of(files.iter().map(|f| f.modified)),
                         accessed: SharedTime::of(files.iter().map(|f| f.accessed)),
                         created: SharedTime::of(files.iter().map(|f| f.created)),
-                        can_set_created: descriptor
-                            .as_ref()
-                            .is_some_and(|(d, meta)| d.can_set_created(meta)),
+                        can_set_created: descriptor.as_ref().is_some_and(|d| d.can_set_created()),
                         changed: SharedTime::of(files.iter().map(|f| f.changed)),
                         sheet,
                         fs_stats: None,
@@ -555,7 +549,7 @@ pub async fn dialog(
                         ctx.vfs_info()
                             .ok()
                             .and_then(|vi| vi.descriptor(path.vfs_id))
-                            .is_some_and(|(d, _)| d.type_name() == "s3")
+                            .is_some_and(|d| d.type_name() == "s3")
                     };
                     ModalDataKind::CopyMove {
                         object_destination: is_object(&destination),
@@ -666,8 +660,8 @@ pub async fn dialog(
                     // cmd+f inside a search refines it: re-root the dialog
                     // at the original search root and prefill its params.
                     let refine = ctx.vfs_info().ok().and_then(|vi| {
-                        let (desc, meta) = vi.descriptor(path.vfs_id)?;
-                        let params = desc.search_params(&meta)?;
+                        let desc = vi.descriptor(path.vfs_id)?;
+                        let params = desc.search_params()?;
                         Some((vi.origin(path.vfs_id)?, params))
                     });
                     let (path, prefill) = match refine {
@@ -679,7 +673,7 @@ pub async fn dialog(
                         .vfs_info()
                         .ok()
                         .and_then(|vi| vi.descriptor(path.vfs_id))
-                        .map(|(desc, meta)| desc.metadata_traits(&meta))
+                        .map(|desc| desc.metadata_traits())
                         .unwrap_or_default();
                     ModalDataKind::Search {
                         path,
@@ -822,7 +816,7 @@ fn free_space_queries(ctx: &MainWindowContext, targets: &[VfsTarget]) -> Vec<Vfs
             let path = match &t.path {
                 Some(path) => path.clone(),
                 None => {
-                    let (d, _) = ctx.vfs_info().ok()?.descriptor(vfs_id)?;
+                    let d = ctx.vfs_info().ok()?.descriptor(vfs_id)?;
                     if !d.can_fs_stats() {
                         return None;
                     }
@@ -1120,7 +1114,7 @@ pub async fn cmd_start_search(
             .vfs_info()
             .ok()
             .and_then(|vi| vi.descriptor(pane.path().vfs_id))
-            .is_none_or(|(d, m)| d.can_search() || d.search_params(&m).is_some()))
+            .is_none_or(|d| d.can_search() || d.search_params().is_some()))
     })?;
 
     if supports_search {

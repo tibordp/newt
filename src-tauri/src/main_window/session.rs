@@ -10,7 +10,7 @@ use newt_engine::terminal::TerminalClient;
 use newt_engine::vfs::FileList;
 use newt_engine::vfs::mount::VfsRegistryManager;
 use newt_engine::vfs::{
-    LOCAL_VFS_DESCRIPTOR, LocalVfs, MountedVfsInfo, PathStyle, VfsDescriptor, VfsManager,
+    LocalVfs, MountedVfsInfo, NativeFs, NativeFsDescriptor, PathStyle, VfsDescriptor, VfsManager,
     VfsManagerRemote, VfsRegistry, VfsRegistryFs,
 };
 use newt_rpc::Communicator;
@@ -327,7 +327,7 @@ impl Drop for Session {
 // ---------------------------------------------------------------------------
 
 pub trait VfsInfo: Send + Sync {
-    fn descriptor(&self, vfs_id: VfsId) -> Option<(&'static dyn VfsDescriptor, Vec<u8>)>;
+    fn descriptor(&self, vfs_id: VfsId) -> Option<Arc<dyn VfsDescriptor>>;
     fn origin(&self, vfs_id: VfsId) -> Option<VfsPath>;
     /// Whether the given VFS is backed by the host machine's local filesystem.
     fn is_host_local(&self, vfs_id: VfsId) -> bool;
@@ -356,7 +356,7 @@ pub trait VfsInfo: Send + Sync {
                 // crosses the RPC boundary here.
                 return Some(current.path);
             }
-            let (desc, _) = self.descriptor(current.vfs_id)?;
+            let desc = self.descriptor(current.vfs_id)?;
             let origin = self.origin(current.vfs_id)?;
             current = match desc.origin_kind() {
                 newt_engine::vfs::OriginKind::Directory => origin,
@@ -372,14 +372,11 @@ struct MountedVfsInfoService {
 }
 
 impl VfsInfo for MountedVfsInfoService {
-    fn descriptor(
-        &self,
-        vfs_id: VfsId,
-    ) -> Option<(&'static dyn newt_engine::vfs::VfsDescriptor, Vec<u8>)> {
+    fn descriptor(&self, vfs_id: VfsId) -> Option<Arc<dyn VfsDescriptor>> {
         self.mounted_vfs
             .read()
             .get(&vfs_id)
-            .map(|info| (info.descriptor, info.mount_meta.clone()))
+            .map(|info| info.descriptor.clone())
     }
 
     fn origin(&self, vfs_id: VfsId) -> Option<VfsPath> {
@@ -403,28 +400,14 @@ impl VfsInfo for MountedVfsInfoService {
     }
 
     fn display_name(&self, vfs_id: VfsId) -> Option<String> {
-        let (descriptor, mount_meta) = self
-            .mounted_vfs
-            .read()
-            .get(&vfs_id)
-            .map(|info| (info.descriptor, info.mount_meta.clone()))?;
-
-        // Agent mounts display their transport kind ("Docker", "SSH", …)
-        // — a plain "Remote" is ambiguous next to the session's own root.
-        if descriptor.type_name() == "agent" {
-            return Some(
-                newt_engine::vfs::mount_meta_kind(&mount_meta)
-                    .unwrap_or_else(|| descriptor.display_name().to_string()),
-            );
-        }
-
+        let descriptor = self.descriptor(vfs_id)?;
         Some(
             match descriptor.type_name() {
                 "local" if !self.remote_session => "Local",
                 "local" if self.remote_session => "Remote",
                 "remote" if self.remote_session => "Local",
                 "remote" if !self.remote_session => "Remote",
-                _ => descriptor.display_name(), // For custom VFS types, just show the type name
+                _ => descriptor.display_name(),
             }
             .to_string(),
         )
@@ -1347,21 +1330,22 @@ pub(super) async fn connect(
         .clone()
         .map(|p| p.map_or(default_dir.clone(), |p| p.dir));
 
-    // The root `LocalVfs` isn't mounted via the registry, so `mount_meta()`
-    // isn't consulted — stamp the path style here. Remote root = the agent's
-    // Unix FS. Local root = this host's FS.
-    let root_meta = if connection_target.is_remote() {
-        PathStyle::Unix.encode()
-    } else {
-        newt_engine::vfs::host_mount_meta()
-    };
+    // The root isn't mounted through the manager, so no response describes
+    // it. A remote one is taken to be Unix.
+    let mut root_descriptor = NativeFsDescriptor::this_machine();
+    if connection_target.is_remote() {
+        root_descriptor.fs = NativeFs {
+            style: PathStyle::Unix,
+            streams: Default::default(),
+            sets_created: false,
+        };
+    }
     let mut initial_mounted = HashMap::new();
     initial_mounted.insert(
         VfsId::ROOT,
         MountedVfsInfo {
             vfs_id: VfsId::ROOT,
-            descriptor: &LOCAL_VFS_DESCRIPTOR,
-            mount_meta: root_meta,
+            descriptor: Arc::new(root_descriptor),
             origin: None,
         },
     );
@@ -1371,43 +1355,28 @@ pub(super) async fn connect(
     // Also set up hairpin diversion so list_files/read/write for the remote
     // VFS are handled locally without round-tripping through the agent.
     if host_access {
-        // This VFS surfaces *this host's* local FS into the remote
-        // session, and only the host can describe it. The meta rides in
-        // the request so the agent's `RemoteVfs` answers descriptor queries
-        // correctly, and round-trips back in the response for our own
-        // bookkeeping.
-        let client_local_meta = newt_engine::vfs::host_mount_meta();
         match services
             .vfs_manager
             .mount(newt_engine::vfs::MountRequest::Remote {
-                mount_meta: client_local_meta,
+                fs: NativeFs::this_machine(),
             })
             .await
         {
             Ok(resp) => {
-                log::info!("remote VFS mounted as vfs_id={:?}", resp.vfs_id);
-                if let Some(desc) = newt_engine::vfs::lookup_descriptor(&resp.type_name) {
-                    initial_mounted.insert(
-                        resp.vfs_id,
-                        MountedVfsInfo {
-                            vfs_id: resp.vfs_id,
-                            descriptor: desc,
-                            mount_meta: resp.mount_meta.clone(),
-                            origin: None,
-                        },
-                    );
-                }
+                let vfs_id = resp.vfs_id;
+                log::info!("remote VFS mounted as vfs_id={:?}", vfs_id);
+                initial_mounted.insert(vfs_id, resp.into());
 
                 // Set up hairpin diversion — local VFS calls bypass the agent
                 let local_vfs = Arc::new(LocalVfs::new());
                 let local_registry = Arc::new(VfsRegistry::with_root(local_vfs));
                 services.fs = Arc::new(HairpinFs {
-                    remote_vfs_id: resp.vfs_id,
+                    remote_vfs_id: vfs_id,
                     local_fs: VfsRegistryFs::new(local_registry.clone()),
                     inner: services.fs,
                 });
                 services.quick_open_client = Arc::new(HairpinQuickOpen {
-                    remote_vfs_id: resp.vfs_id,
+                    remote_vfs_id: vfs_id,
                     local: newt_engine::quick_open::Local::new(Arc::new(
                         newt_engine::quick_open::QuickOpen::new(local_registry.clone()),
                     )),
@@ -1427,7 +1396,7 @@ pub(super) async fn connect(
     state.mount_summary.0.write().has_split_root_vfs = mounted_vfs
         .read()
         .values()
-        .any(|i| !i.descriptor.has_unified_root(&i.mount_meta));
+        .any(|i| !i.descriptor.has_unified_root());
 
     let vfs_info: Arc<dyn VfsInfo> = Arc::new(MountedVfsInfoService {
         mounted_vfs: mounted_vfs.clone(),

@@ -23,127 +23,15 @@ use crate::vfs::{File, FileChunk, FsStats, Mode, Symlink, ToUnix, UserGroup};
 use newt_common::Error;
 use newt_common::path::{Path, PathBuf};
 
-use super::path_style::{
-    local_breadcrumbs, local_display_path, metadata_traits_from_meta, navigable_parent,
-    unified_root_from_meta,
-};
 use super::{
-    Breadcrumb, DisplayPathMatch, MetadataTraits, PathStyle, RegisteredDescriptor, RootInfo, Vfs,
-    VfsAsyncWriter, VfsDescriptor, VfsMetadata, VfsRandomReader, VfsSpaceInfo,
+    NativeFsDescriptor, RootInfo, Vfs, VfsAsyncWriter, VfsDescriptor, VfsMetadata, VfsRandomReader,
+    VfsSpaceInfo,
 };
 
 /// Files-per-batch streamed to the host during a directory listing. Smaller
 /// batches reduce first-paint latency on huge directories; larger batches
 /// reduce IPC overhead. 500 lands in the sweet spot for both.
 const LIST_FILES_BATCH_SIZE: usize = 500;
-
-// ---------------------------------------------------------------------------
-// LocalVfsDescriptor
-// ---------------------------------------------------------------------------
-
-#[derive(Debug)]
-pub struct LocalVfsDescriptor;
-
-impl VfsDescriptor for LocalVfsDescriptor {
-    fn type_name(&self) -> &'static str {
-        "local"
-    }
-    fn display_name(&self) -> &'static str {
-        "Local"
-    }
-    fn auto_mount_request(&self) -> Option<super::MountRequest> {
-        None
-    }
-    fn can_watch(&self) -> bool {
-        true
-    }
-    fn can_read(&self) -> bool {
-        true
-    }
-    fn can_overwrite(&self) -> bool {
-        true
-    }
-    fn can_create_directory(&self) -> bool {
-        true
-    }
-    fn can_create_symlink(&self) -> bool {
-        true
-    }
-    fn can_touch(&self) -> bool {
-        true
-    }
-    fn can_truncate(&self) -> bool {
-        true
-    }
-    fn can_write_range(&self) -> bool {
-        true
-    }
-    fn can_set_metadata(&self) -> bool {
-        true
-    }
-    fn can_remove(&self) -> bool {
-        true
-    }
-    fn can_remove_tree(&self) -> bool {
-        false
-    }
-    fn can_trash(&self) -> bool {
-        true
-    }
-    fn has_symlinks(&self) -> bool {
-        true
-    }
-    fn can_stat_directories(&self) -> bool {
-        true
-    }
-    fn can_fs_stats(&self) -> bool {
-        true
-    }
-    fn can_rename(&self) -> bool {
-        true
-    }
-    fn can_copy_within(&self) -> bool {
-        true
-    }
-    fn can_hard_link(&self) -> bool {
-        true
-    }
-
-    fn format_path(&self, path: &Path, mount_meta: &[u8]) -> String {
-        local_display_path(path, PathStyle::from_mount_meta(mount_meta))
-    }
-
-    fn breadcrumbs(&self, path: &Path, mount_meta: &[u8]) -> Vec<Breadcrumb> {
-        local_breadcrumbs(path, PathStyle::from_mount_meta(mount_meta))
-    }
-
-    fn navigable_parent(&self, path: &Path, mount_meta: &[u8]) -> Option<PathBuf> {
-        navigable_parent(path, PathStyle::from_mount_meta(mount_meta))
-    }
-
-    fn try_parse_display_path(&self, _input: &str, _mount_meta: &[u8]) -> Option<DisplayPathMatch> {
-        None
-    }
-
-    fn has_unified_root(&self, mount_meta: &[u8]) -> bool {
-        unified_root_from_meta(mount_meta)
-    }
-    fn metadata_traits(&self, mount_meta: &[u8]) -> MetadataTraits {
-        metadata_traits_from_meta(mount_meta)
-    }
-
-    fn stream_path(&self, path: &Path, name: &str, mount_meta: &[u8]) -> Result<PathBuf, Error> {
-        super::path_style::stream_path(path, name, super::mount_named_streams(mount_meta))
-    }
-
-    fn can_set_created(&self, mount_meta: &[u8]) -> bool {
-        super::path_style::sets_created_from_meta(mount_meta)
-    }
-
-    fn can_set_owner_by_name(&self, mount_meta: &[u8]) -> bool {
-        PathStyle::from_mount_meta(mount_meta) == PathStyle::Unix
-    }
-}
 
 /// Root paths of the local filesystem, enumerated on the side that owns
 /// it (the host for a local session, the agent for a remote one; also
@@ -190,9 +78,6 @@ pub fn local_roots() -> Vec<RootInfo> {
         roots
     }
 }
-
-pub static LOCAL_VFS_DESCRIPTOR: LocalVfsDescriptor = LocalVfsDescriptor;
-inventory::submit!(RegisteredDescriptor(&LOCAL_VFS_DESCRIPTOR));
 
 // ---------------------------------------------------------------------------
 // LocalVfs
@@ -259,12 +144,16 @@ impl UidGidCache {
 }
 
 pub struct LocalVfs {
+    /// Of whatever process this runs in: the app for a local session, the
+    /// agent for a remote one.
+    descriptor: NativeFsDescriptor,
     fs_cache: Arc<UidGidCache>,
 }
 
 impl LocalVfs {
     pub fn new() -> Self {
         Self {
+            descriptor: NativeFsDescriptor::this_machine(),
             fs_cache: Arc::new(UidGidCache::default()),
         }
     }
@@ -427,16 +316,8 @@ pub(super) fn file_identity(path: &StdPath) -> Result<Option<FileIdentity>, Erro
 
 #[async_trait::async_trait]
 impl Vfs for LocalVfs {
-    fn descriptor(&self) -> &'static dyn VfsDescriptor {
-        &LOCAL_VFS_DESCRIPTOR
-    }
-
-    /// A `LocalVfs` always serves the filesystem of whatever process it
-    /// runs in — the host for a local session / client-local hairpin, the
-    /// agent for a remote session. So it stamps this binary's host style
-    /// and the roots enumerated here, carried to whichever side renders.
-    fn mount_meta(&self) -> Vec<u8> {
-        super::host_mount_meta()
+    fn descriptor(&self) -> &dyn VfsDescriptor {
+        &self.descriptor
     }
 
     async fn roots(&self) -> Result<Vec<RootInfo>, Error> {
@@ -912,7 +793,7 @@ impl Vfs for LocalVfs {
     }
 
     async fn set_metadata(&self, path: &Path, meta: &VfsMetadata) -> Result<(), Error> {
-        if meta.created.is_some() && !super::path_style::HOST_SETS_CREATED {
+        if meta.created.is_some() && !self.descriptor.fs.sets_created {
             return Err(Error::not_supported());
         }
         let path = path.to_native();

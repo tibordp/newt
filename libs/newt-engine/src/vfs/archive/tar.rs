@@ -14,14 +14,14 @@ use crate::vfs::FileChunk;
 use crate::vfs::{File, FsStats};
 use newt_common::Error;
 use newt_common::path::{Path, PathBuf};
+use serde::{Deserialize, Serialize};
 
 use super::super::open_read_at;
-use super::super::origin::{
-    origin_breadcrumbs, origin_format_path, origin_mount_label, origin_try_parse_display_path,
-};
+use super::super::origin::OriginDisplay;
 use super::super::pipelined_read::PipelinedReader;
+use super::super::registry::decode_descriptor;
 use super::super::{
-    Breadcrumb, DisplayPathMatch, RegisteredDescriptor, VFS_READ_CHUNK_SIZE, Vfs, VfsDescriptor,
+    Breadcrumb, DisplayPathMatch, VFS_READ_CHUNK_SIZE, Vfs, VfsDescriptor, VfsType,
 };
 use super::detect_compression;
 use super::stream::{
@@ -37,26 +37,25 @@ use newt_common::path::VfsPath;
 // TarArchiveVfsDescriptor
 // ---------------------------------------------------------------------------
 
-#[derive(Debug)]
-pub struct TarArchiveVfsDescriptor;
+#[derive(Debug, Serialize, Deserialize)]
+pub struct TarArchiveVfsDescriptor {
+    pub origin: OriginDisplay,
+}
 
 impl VfsDescriptor for TarArchiveVfsDescriptor {
     fn type_name(&self) -> &'static str {
         "archive"
     }
-    fn display_name(&self) -> &'static str {
+    fn display_name(&self) -> &str {
         "Archive"
     }
-    fn metadata_traits(&self, _mount_meta: &[u8]) -> super::super::MetadataTraits {
+    fn metadata_traits(&self) -> super::super::MetadataTraits {
         // Tar headers carry mode/uid/gid; zip stays at the default (its
         // unix bits are only present when the archive was made there).
         super::super::MetadataTraits {
             unix_owner: true,
             windows_attributes: false,
         }
-    }
-    fn auto_mount_request(&self) -> Option<super::super::MountRequest> {
-        None
     }
     fn origin_kind(&self) -> super::super::OriginKind {
         super::super::OriginKind::Entry
@@ -122,22 +121,26 @@ impl VfsDescriptor for TarArchiveVfsDescriptor {
         false
     }
 
-    fn format_path(&self, path: &Path, mount_meta: &[u8]) -> String {
-        origin_format_path(path, mount_meta)
+    fn format_path(&self, path: &Path) -> String {
+        self.origin.format_path(path)
     }
-    fn breadcrumbs(&self, path: &Path, mount_meta: &[u8]) -> Vec<Breadcrumb> {
-        origin_breadcrumbs(path, mount_meta)
+    fn breadcrumbs(&self, path: &Path) -> Vec<Breadcrumb> {
+        self.origin.breadcrumbs(path)
     }
-    fn try_parse_display_path(&self, input: &str, mount_meta: &[u8]) -> Option<DisplayPathMatch> {
-        origin_try_parse_display_path(input, mount_meta)
+    fn try_parse_display_path(&self, input: &str) -> Option<DisplayPathMatch> {
+        self.origin.try_parse_display_path(input)
     }
-    fn mount_label(&self, mount_meta: &[u8]) -> Option<String> {
-        origin_mount_label(mount_meta)
+    fn mount_label(&self) -> Option<String> {
+        Some(self.origin.path.clone())
     }
 }
 
-static TAR_ARCHIVE_VFS_DESCRIPTOR: TarArchiveVfsDescriptor = TarArchiveVfsDescriptor;
-inventory::submit!(RegisteredDescriptor(&TAR_ARCHIVE_VFS_DESCRIPTOR));
+inventory::submit!(VfsType {
+    name: "archive",
+    display_name: "Archive",
+    auto_mount_request: None,
+    decode: decode_descriptor::<TarArchiveVfsDescriptor>,
+});
 
 /// Emit an indexing-progress snapshot via the supplied reporter.
 /// `entries` is the running count of archive entries discovered so
@@ -200,7 +203,7 @@ pub struct TarArchiveVfs {
     upstream: Arc<dyn Vfs>,
     archive_path: PathBuf,
     origin: VfsPath,
-    mount_meta: Vec<u8>,
+    descriptor: TarArchiveVfsDescriptor,
     state: Arc<TarIndexingState>,
     /// Background-job lifecycle: lazy spawn on first consumer (a
     /// streaming `list_files` or any in-flight file read), paused when
@@ -217,14 +220,16 @@ impl TarArchiveVfs {
         upstream: Arc<dyn Vfs>,
         archive_path: PathBuf,
         origin: VfsPath,
-        mount_meta: Vec<u8>,
+        origin_display: OriginDisplay,
         reporter: Arc<dyn super::super::ProgressReporter>,
     ) -> Self {
         Self {
             upstream,
             archive_path,
             origin,
-            mount_meta,
+            descriptor: TarArchiveVfsDescriptor {
+                origin: origin_display,
+            },
             state: Arc::new(TarIndexingState {
                 tree: parking_lot::RwLock::new(DirectoryTree {
                     dirs: HashMap::new(),
@@ -528,16 +533,12 @@ impl TarArchiveVfs {
 
 #[async_trait::async_trait]
 impl Vfs for TarArchiveVfs {
-    fn descriptor(&self) -> &'static dyn VfsDescriptor {
-        &TAR_ARCHIVE_VFS_DESCRIPTOR
+    fn descriptor(&self) -> &dyn VfsDescriptor {
+        &self.descriptor
     }
 
     fn origin(&self) -> Option<&VfsPath> {
         Some(&self.origin)
-    }
-
-    fn mount_meta(&self) -> Vec<u8> {
-        self.mount_meta.clone()
     }
 
     fn unmounted(&self) {

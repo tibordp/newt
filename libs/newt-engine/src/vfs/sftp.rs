@@ -45,32 +45,31 @@ fn sftp_path(p: &Path) -> std::path::PathBuf {
 }
 
 use super::{
-    Breadcrumb, DisplayPathMatch, MountRequest, RegisteredDescriptor, VFS_READ_CHUNK_SIZE, Vfs,
-    VfsAsyncWriter, VfsChangeNotifier, VfsDescriptor, VfsMetadata, VfsRandomReader,
+    Breadcrumb, DisplayPathMatch, VFS_READ_CHUNK_SIZE, Vfs, VfsAsyncWriter, VfsChangeNotifier,
+    VfsDescriptor, VfsMetadata, VfsRandomReader, VfsType,
 };
 
 // ---------------------------------------------------------------------------
 // SftpVfsDescriptor
 // ---------------------------------------------------------------------------
 
-#[derive(Debug)]
-pub struct SftpVfsDescriptor;
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct SftpVfsDescriptor {
+    pub host: String,
+}
 
 impl VfsDescriptor for SftpVfsDescriptor {
     fn type_name(&self) -> &'static str {
         "sftp"
     }
-    fn display_name(&self) -> &'static str {
+    fn display_name(&self) -> &str {
         "SFTP"
     }
-    fn metadata_traits(&self, _mount_meta: &[u8]) -> super::MetadataTraits {
+    fn metadata_traits(&self) -> super::MetadataTraits {
         super::MetadataTraits {
             unix_owner: true,
             windows_attributes: false,
         }
-    }
-    fn auto_mount_request(&self) -> Option<MountRequest> {
-        None
     }
     fn can_watch(&self) -> bool {
         true
@@ -127,43 +126,39 @@ impl VfsDescriptor for SftpVfsDescriptor {
         false
     }
 
-    fn format_path(&self, path: &Path, mount_meta: &[u8]) -> String {
-        let host = String::from_utf8_lossy(mount_meta);
-        format!("sftp://{}{}", host, super::unix_display_path(path))
+    fn format_path(&self, path: &Path) -> String {
+        format!("sftp://{}{}", self.host, super::unix_display_path(path))
     }
 
-    fn breadcrumbs(&self, path: &Path, mount_meta: &[u8]) -> Vec<Breadcrumb> {
-        let host = String::from_utf8_lossy(mount_meta);
+    fn breadcrumbs(&self, path: &Path) -> Vec<Breadcrumb> {
         let mut crumbs = super::unix_breadcrumbs(path);
         // Rewrite the root crumb to show the SFTP host prefix.
         if let Some(root) = crumbs.first_mut() {
-            root.label = format!("sftp://{}/", host);
+            root.label = format!("sftp://{}/", self.host);
         }
         crumbs
     }
 
-    fn try_parse_display_path(&self, input: &str, mount_meta: &[u8]) -> Option<DisplayPathMatch> {
+    fn try_parse_display_path(&self, input: &str) -> Option<DisplayPathMatch> {
         let rest = input.strip_prefix("sftp://")?;
-        let host = String::from_utf8_lossy(mount_meta);
-        let after_host = rest.strip_prefix(host.as_ref())?;
+        let after_host = rest.strip_prefix(self.host.as_str())?;
         if !after_host.is_empty() && !after_host.starts_with('/') {
             return None;
         }
         Some(DisplayPathMatch::exact(PathBuf::from_wire_str(after_host)))
     }
 
-    fn mount_label(&self, mount_meta: &[u8]) -> Option<String> {
-        let host = String::from_utf8_lossy(mount_meta);
-        if host.is_empty() {
-            None
-        } else {
-            Some(host.into_owned())
-        }
+    fn mount_label(&self) -> Option<String> {
+        Some(self.host.clone())
     }
 }
 
-pub static SFTP_VFS_DESCRIPTOR: SftpVfsDescriptor = SftpVfsDescriptor;
-inventory::submit!(RegisteredDescriptor(&SFTP_VFS_DESCRIPTOR));
+inventory::submit!(VfsType {
+    name: "sftp",
+    display_name: "SFTP",
+    auto_mount_request: None,
+    decode: super::registry::decode_descriptor::<SftpVfsDescriptor>,
+});
 
 // ---------------------------------------------------------------------------
 // SftpVfs
@@ -171,7 +166,7 @@ inventory::submit!(RegisteredDescriptor(&SFTP_VFS_DESCRIPTOR));
 
 pub struct SftpVfs {
     sftp: Sftp,
-    host: String,
+    descriptor: SftpVfsDescriptor,
     notifier: VfsChangeNotifier,
     /// Set by the death-watcher task when the ssh process exits. Operations
     /// short-circuit with a clear connection error instead of hanging on
@@ -362,7 +357,9 @@ impl SftpVfs {
 
                         Ok(Self {
                             sftp,
-                            host: host.to_string(),
+                            descriptor: SftpVfsDescriptor {
+                                host: host.to_string(),
+                            },
                             notifier: VfsChangeNotifier::new(),
                             dead,
                             kill_tx: Some(kill_tx),
@@ -397,7 +394,10 @@ impl SftpVfs {
         if self.dead.load(Ordering::Relaxed) {
             Err(Error {
                 kind: ErrorKind::Connection,
-                message: format!("SFTP connection to '{}' has been lost", self.host),
+                message: format!(
+                    "SFTP connection to '{}' has been lost",
+                    self.descriptor.host
+                ),
             })
         } else {
             Ok(())
@@ -644,12 +644,8 @@ impl SftpVfs {
 
 #[async_trait::async_trait]
 impl Vfs for SftpVfs {
-    fn descriptor(&self) -> &'static dyn VfsDescriptor {
-        &SFTP_VFS_DESCRIPTOR
-    }
-
-    fn mount_meta(&self) -> Vec<u8> {
-        self.host.as_bytes().to_vec()
+    fn descriptor(&self) -> &dyn VfsDescriptor {
+        &self.descriptor
     }
 
     async fn list_files(

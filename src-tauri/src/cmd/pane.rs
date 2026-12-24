@@ -50,7 +50,7 @@ pub async fn navigate(
             .vfs_info()
             .ok()
             .and_then(|vi| vi.descriptor(VfsId::ROOT))
-            .is_some_and(|(_, meta)| PathStyle::from_mount_meta(&meta) == PathStyle::host());
+            .is_some_and(|desc| desc.path_style() == PathStyle::host());
         let native = std::path::Path::new(path);
         if root_is_host_style && native.is_absolute() {
             Some(VfsPath::new(
@@ -509,7 +509,7 @@ async fn enter_directory(ctx: MainWindowContext, pane_handle: PaneHandle) -> Res
             .unwrap_or_else(|| pane.path().vfs_id);
         ctx.vfs_info()?
             .descriptor(source_vfs)
-            .is_some_and(|(d, meta)| !d.has_unified_root(&meta))
+            .is_some_and(|d| !d.has_unified_root())
     };
 
     // Directory entries from a synthetic VFS (e.g. a flat search hit
@@ -833,10 +833,10 @@ pub async fn cmd_navigate_root(
     let vfs_info = ctx.vfs_info()?;
     ctx.with_pane_update_async(pane_handle, |_, pane| async move {
         let current = pane.path();
-        let Some((descriptor, meta)) = vfs_info.descriptor(current.vfs_id) else {
+        let Some(descriptor) = vfs_info.descriptor(current.vfs_id) else {
             return Ok(());
         };
-        let root = descriptor.root_of(&current.path, &meta);
+        let root = descriptor.root_of(&current.path);
         if root == current.path {
             return Ok(());
         }

@@ -16,7 +16,7 @@ use std::sync::Arc;
 use tokio::io::AsyncReadExt;
 
 use crate::test_support::{FailureSpec, MockVfs, MockVfsConfig};
-use crate::vfs::{TarArchiveVfs, Vfs};
+use crate::vfs::{OriginDisplay, TarArchiveVfs, Vfs};
 use newt_common::ErrorKind;
 use newt_common::path::PathBuf;
 use newt_common::path::{VfsId, VfsPath};
@@ -48,11 +48,12 @@ fn mount(bytes: &[u8], path: &str, config: MockVfsConfig) -> Arc<TarArchiveVfs> 
     let reporter: Arc<dyn crate::vfs::ProgressReporter> = Arc::new(
         crate::vfs::ScopedReporter::new(Arc::new(crate::vfs::NoopProgressSink), VfsId(1)),
     );
+    let origin_display = OriginDisplay::new(upstream.descriptor(), &vp(path));
     Arc::new(TarArchiveVfs::new(
         upstream,
         PathBuf::from_wire_str(path),
         VfsPath::root(VfsId(1)),
-        Vec::new(),
+        origin_display,
         reporter,
     ))
 }
@@ -352,11 +353,12 @@ async fn upstream_read_range_failure_during_indexing_surfaces() {
     let reporter: Arc<dyn crate::vfs::ProgressReporter> = Arc::new(
         crate::vfs::ScopedReporter::new(Arc::new(crate::vfs::NoopProgressSink), VfsId(1)),
     );
+    let origin_display = OriginDisplay::new(upstream.descriptor(), &vp(ARCHIVE_PATH));
     let vfs = TarArchiveVfs::new(
         upstream,
         PathBuf::from_wire_str(ARCHIVE_PATH),
         VfsPath::root(VfsId(1)),
-        Vec::new(),
+        origin_display,
         reporter,
     );
 

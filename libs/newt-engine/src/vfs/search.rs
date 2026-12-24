@@ -18,7 +18,7 @@
 //!   `Entry` origin, there's nothing to pop past). A synthetic `..` row
 //!   leads there too.
 //! - **Refinable.** cmd+f inside a search reopens the dialog pre-filled
-//!   from `mount_meta` (`VfsDescriptor::search_params`); submitting
+//!   from its descriptor (`VfsDescriptor::search_params`); submitting
 //!   mounts a fresh search that *replaces* the pane's current history
 //!   entry, so refinements don't stack.
 //! - **No mutating ops.** Every leaf op (read, write, rename, delete,
@@ -56,8 +56,8 @@ use crate::vfs::{File, FsStats, ToUnix, UserGroup};
 use newt_common::{Error, ErrorKind};
 
 use super::{
-    Breadcrumb, BreadcrumbDetail, BreadcrumbNote, DisplayPathMatch, RegisteredDescriptor, Vfs,
-    VfsChangeNotifier, VfsDescriptor,
+    Breadcrumb, BreadcrumbDetail, BreadcrumbNote, DisplayPathMatch, Vfs, VfsChangeNotifier,
+    VfsDescriptor, VfsType,
 };
 use newt_common::path::VfsPath;
 
@@ -69,7 +69,7 @@ use newt_common::path::VfsPath;
 /// the lifetime of the `SearchVfs` — refinement mounts a fresh search
 /// (cmd+f inside a search reopens the dialog pre-filled from these).
 /// Patterns stay in their raw dialog form (not compiled matchers) so they
-/// can round-trip through `mount_meta` back into the dialog.
+/// can round-trip through the search's descriptor back into the dialog.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, specta::Type)]
 pub struct SearchParams {
     /// `;`-separated name patterns, any of which matches. A fragment
@@ -211,40 +211,15 @@ pub enum ModeMatch {
 // SearchVfsDescriptor
 // ---------------------------------------------------------------------------
 
-#[derive(Debug)]
-pub struct SearchVfsDescriptor;
-
-/// `mount_meta` carries everything the descriptor needs to render its
-/// label / breadcrumbs after the source VFS is unmounted: the search
-/// root's pre-formatted display path, plus the params themselves (for the
-/// label's suffix, and so cmd+f inside the search can reopen the dialog
-/// pre-filled — `VfsDescriptor::search_params`). Encoded as bincode so
-/// changes to the format don't accidentally collide with anything
-/// path-shaped.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
-struct MountMeta {
+/// Everything a search needs to render its label and breadcrumbs, also after
+/// the source VFS is unmounted, and to reopen the dialog pre-filled
+/// (`VfsDescriptor::search_params`).
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct SearchVfsDescriptor {
     /// Source root rendered through the source VFS's `format_path` at
     /// mount time (e.g. `/home/user/projects` or `s3://bucket/prefix`).
-    root_display: String,
-    params: SearchParams,
-}
-
-fn encode_mount_meta(meta: &MountMeta) -> Vec<u8> {
-    bincode::serialize(meta).unwrap_or_default()
-}
-
-fn decode_mount_meta(bytes: &[u8]) -> MountMeta {
-    bincode::deserialize(bytes).unwrap_or_else(|_| MountMeta {
-        root_display: String::new(),
-        params: SearchParams::default(),
-    })
-}
-
-fn mount_meta_label_full(meta: &MountMeta) -> String {
-    if meta.root_display.is_empty() {
-        return String::new();
-    }
-    format!("{} {}", meta.root_display, note(&meta.params).text)
+    pub root_display: String,
+    pub params: SearchParams,
 }
 
 /// The patterns of a `;`-separated list, trimmed.
@@ -441,11 +416,8 @@ impl VfsDescriptor for SearchVfsDescriptor {
     fn type_name(&self) -> &'static str {
         "search"
     }
-    fn display_name(&self) -> &'static str {
+    fn display_name(&self) -> &str {
         "Search"
-    }
-    fn auto_mount_request(&self) -> Option<super::MountRequest> {
-        None
     }
     // The origin is the searched folder itself — `..`/Backspace at "/"
     // backs out of the results into the directory the search ran over.
@@ -471,10 +443,8 @@ impl VfsDescriptor for SearchVfsDescriptor {
         // to refine this search.
         false
     }
-    fn search_params(&self, mount_meta: &[u8]) -> Option<SearchParams> {
-        bincode::deserialize::<MountMeta>(mount_meta)
-            .ok()
-            .map(|m| m.params)
+    fn search_params(&self) -> Option<SearchParams> {
+        Some(self.params.clone())
     }
     fn can_watch(&self) -> bool {
         // Walker pushes batches through `VfsChangeNotifier`, not through
@@ -538,40 +508,42 @@ impl VfsDescriptor for SearchVfsDescriptor {
         false
     }
 
-    fn format_path(&self, _path: &Path, mount_meta: &[u8]) -> String {
+    fn format_path(&self, _path: &Path) -> String {
         // SearchVfs is flat — there are no meaningful sub-paths. The
         // searched folder is what Go to Path and Copy Path should see:
         // the patterns are the breadcrumb's note, not part of a path.
-        decode_mount_meta(mount_meta).root_display
+        self.root_display.clone()
     }
 
-    fn breadcrumbs(&self, _path: &Path, mount_meta: &[u8]) -> Vec<Breadcrumb> {
+    fn breadcrumbs(&self, _path: &Path) -> Vec<Breadcrumb> {
         // A single crumb: the search root, with the patterns as its note.
         // No "Search:" prefix — the VFS selector adjacent to the
         // breadcrumbs already conveys that.
-        let meta = decode_mount_meta(mount_meta);
         vec![Breadcrumb {
-            label: meta.root_display,
+            label: self.root_display.clone(),
             nav_path: "/".to_string(),
-            note: Some(note(&meta.params)),
+            note: Some(note(&self.params)),
         }]
     }
 
-    fn try_parse_display_path(&self, _input: &str, _mount_meta: &[u8]) -> Option<DisplayPathMatch> {
+    fn try_parse_display_path(&self, _input: &str) -> Option<DisplayPathMatch> {
         // SearchVfs paths don't round-trip — refuse all display-path
         // resolution so the navigate dialog never accidentally drops
         // the user back into a search.
         None
     }
 
-    fn mount_label(&self, mount_meta: &[u8]) -> Option<String> {
-        let s = mount_meta_label_full(&decode_mount_meta(mount_meta));
-        if s.is_empty() { None } else { Some(s) }
+    fn mount_label(&self) -> Option<String> {
+        Some(format!("{} {}", self.root_display, note(&self.params).text))
     }
 }
 
-pub static SEARCH_VFS_DESCRIPTOR: SearchVfsDescriptor = SearchVfsDescriptor;
-inventory::submit!(RegisteredDescriptor(&SEARCH_VFS_DESCRIPTOR));
+inventory::submit!(VfsType {
+    name: "search",
+    display_name: "Search",
+    auto_mount_request: None,
+    decode: super::registry::decode_descriptor::<SearchVfsDescriptor>,
+});
 
 // ---------------------------------------------------------------------------
 // SearchVfs
@@ -585,7 +557,7 @@ inventory::submit!(RegisteredDescriptor(&SEARCH_VFS_DESCRIPTOR));
 /// any future consumers; the cancellation pathway never resumes a
 /// stopped walker (results are partial in that case).
 pub struct SearchVfs {
-    mount_meta: Vec<u8>,
+    descriptor: SearchVfsDescriptor,
     /// Accumulated matches keyed by relative path under `search_root`.
     /// Push-only during the walker's lifetime; never mutated afterwards.
     results: Arc<RwLock<Vec<File>>>,
@@ -625,11 +597,14 @@ impl SearchVfs {
         file_reader: Arc<dyn Filesystem>,
         search_root: VfsPath,
         params: SearchParams,
-        mount_meta: Vec<u8>,
+        root_display: String,
         reporter: Arc<dyn super::ProgressReporter>,
     ) -> Self {
         Self {
-            mount_meta,
+            descriptor: SearchVfsDescriptor {
+                root_display,
+                params: params.clone(),
+            },
             results: Arc::new(RwLock::new(Vec::new())),
             job: super::BackgroundJob::new(super::RestartPolicy::Sticky),
             notifier: VfsChangeNotifier::new(),
@@ -661,16 +636,12 @@ impl SearchVfs {
 
 #[async_trait::async_trait]
 impl Vfs for SearchVfs {
-    fn descriptor(&self) -> &'static dyn VfsDescriptor {
-        &SEARCH_VFS_DESCRIPTOR
+    fn descriptor(&self) -> &dyn VfsDescriptor {
+        &self.descriptor
     }
 
     fn origin(&self) -> Option<&VfsPath> {
         Some(&self.search_root)
-    }
-
-    fn mount_meta(&self) -> Vec<u8> {
-        self.mount_meta.clone()
     }
 
     fn unmounted(&self) {
@@ -1320,8 +1291,7 @@ fn compile_content_pattern(params: &SearchParams) -> Result<Option<SearchPattern
 // ---------------------------------------------------------------------------
 
 /// Build a `SearchVfs` from a `MountRequest::Search`. Resolves the
-/// source root via the registry to compute the human-readable label
-/// stamped into `mount_meta`, then spawns the walker.
+/// source root via the registry, for its display path.
 pub async fn mount(
     root: VfsPath,
     params: SearchParams,
@@ -1334,19 +1304,14 @@ pub async fn mount(
     Criteria::compile(&params)?;
 
     let (src_vfs, _) = ctx.registry.resolve(&root)?;
-    let src_meta = src_vfs.mount_meta();
-    let root_display = src_vfs.descriptor().format_path(&root.path, &src_meta);
-    let mount_meta = encode_mount_meta(&MountMeta {
-        root_display,
-        params: params.clone(),
-    });
+    let root_display = src_vfs.descriptor().format_path(&root.path);
 
     Ok(Arc::new(SearchVfs::new(
         src_vfs,
         file_reader,
         root,
         params,
-        mount_meta,
+        root_display,
         ctx.progress_reporter.clone(),
     )))
 }
@@ -1398,7 +1363,7 @@ mod progress_tests {
                 name_pattern: Some("*matches-nothing*".into()),
                 ..Default::default()
             },
-            Vec::new(),
+            String::new(),
             capture.clone(),
         );
 
@@ -1484,7 +1449,7 @@ mod progress_tests {
             reader,
             VfsPath::new(VfsId::ROOT, PathBuf::from_wire_str(root)),
             SearchParams::default(),
-            Vec::new(),
+            String::new(),
             Arc::new(Capture::default()),
         );
         let (tx, mut rx) = tokio::sync::mpsc::channel(64);
@@ -1561,7 +1526,7 @@ mod root_tests {
                 name_pattern: Some("needle".into()),
                 ..Default::default()
             },
-            Vec::new(),
+            String::new(),
             Arc::new(crate::vfs::ScopedReporter::new(
                 Arc::new(crate::vfs::NoopProgressSink),
                 VfsId(1),
@@ -1606,7 +1571,7 @@ mod criteria_tests {
             reader,
             VfsPath::new(VfsId::ROOT, PathBuf::from_wire_str("/root")),
             params,
-            Vec::new(),
+            String::new(),
             Arc::new(ScopedReporter::new(Arc::new(NoopProgressSink), VfsId(1))),
         );
         let (tx, mut rx) = tokio::sync::mpsc::channel(64);
@@ -1734,7 +1699,7 @@ mod criteria_tests {
                 },
                 ..names("*.rs")
             },
-            Vec::new(),
+            String::new(),
             Arc::new(ScopedReporter::new(Arc::new(NoopProgressSink), VfsId(1))),
         );
         let (tx, mut rx) = tokio::sync::mpsc::channel(64);

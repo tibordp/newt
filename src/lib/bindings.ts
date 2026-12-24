@@ -2908,7 +2908,7 @@ export type SearchMatch = {
  *  the lifetime of the `SearchVfs` — refinement mounts a fresh search
  *  (cmd+f inside a search reopens the dialog pre-filled from these).
  *  Patterns stay in their raw dialog form (not compiled matchers) so they
- *  can round-trip through `mount_meta` back into the dialog.
+ *  can round-trip through the search's descriptor back into the dialog.
  */
 export type SearchParams = {
 	/**

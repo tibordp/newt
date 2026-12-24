@@ -15,7 +15,7 @@ fn connect(vfs: Arc<MockVfs>) -> RemoteVfs {
     let _ = Communicator::with_dispatcher(server_stream, |outbox| {
         VfsDispatcher::new(vfs, outbox.clone())
     });
-    RemoteVfs::new(Communicator::new(client_stream), Vec::new())
+    RemoteVfs::new(Communicator::new(client_stream), NativeFs::this_machine())
 }
 
 fn pattern(len: usize) -> Vec<u8> {

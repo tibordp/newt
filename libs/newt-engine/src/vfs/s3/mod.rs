@@ -15,8 +15,8 @@ use newt_common::{Error, ErrorKind};
 
 use super::properties::{PropertyChange, PropertySheet, apply_fixed_part};
 use super::{
-    Breadcrumb, DisplayPathMatch, RegisteredDescriptor, Vfs, VfsAsyncWriter, VfsChangeNotifier,
-    VfsDescriptor, VfsRandomReader,
+    Breadcrumb, DisplayPathMatch, Vfs, VfsAsyncWriter, VfsChangeNotifier, VfsDescriptor,
+    VfsRandomReader, VfsType,
 };
 
 /// The dirent for an object listed under a prefix, `name` being the key
@@ -150,18 +150,19 @@ impl std::fmt::Debug for S3Credentials {
 // S3VfsDescriptor
 // ---------------------------------------------------------------------------
 
-#[derive(Debug)]
-pub struct S3VfsDescriptor;
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+pub struct S3VfsDescriptor {
+    /// The bucket whose contents are the root; without one, the root lists
+    /// the buckets.
+    pub bucket: Option<String>,
+}
 
 impl VfsDescriptor for S3VfsDescriptor {
     fn type_name(&self) -> &'static str {
         "s3"
     }
-    fn display_name(&self) -> &'static str {
+    fn display_name(&self) -> &str {
         "S3"
-    }
-    fn auto_mount_request(&self) -> Option<super::MountRequest> {
-        None
     }
     fn can_watch(&self) -> bool {
         true
@@ -227,65 +228,52 @@ impl VfsDescriptor for S3VfsDescriptor {
         false
     }
 
-    fn format_path(&self, path: &Path, mount_meta: &[u8]) -> String {
-        let bucket_prefix = String::from_utf8_lossy(mount_meta);
+    fn format_path(&self, path: &Path) -> String {
         let s = path.components().collect::<Vec<_>>().join("/");
-        if bucket_prefix.is_empty() {
-            if s.is_empty() {
-                "s3://".to_string()
-            } else {
-                format!("s3://{}", s)
-            }
-        } else if s.is_empty() {
-            format!("s3://{}/", bucket_prefix)
-        } else {
-            format!("s3://{}/{}", bucket_prefix, s)
+        match &self.bucket {
+            None => format!("s3://{s}"),
+            Some(bucket) => format!("s3://{bucket}/{s}"),
         }
     }
 
-    fn breadcrumbs(&self, path: &Path, mount_meta: &[u8]) -> Vec<Breadcrumb> {
-        let bucket_prefix = String::from_utf8_lossy(mount_meta);
+    fn breadcrumbs(&self, path: &Path) -> Vec<Breadcrumb> {
         let mut crumbs = super::unix_breadcrumbs(path);
         if let Some(root) = crumbs.first_mut() {
-            root.label = if bucket_prefix.is_empty() {
-                "s3://".to_string()
-            } else {
-                format!("s3://{}/", bucket_prefix)
+            root.label = match &self.bucket {
+                None => "s3://".to_string(),
+                Some(bucket) => format!("s3://{bucket}/"),
             };
         }
         crumbs
     }
 
-    fn mount_label(&self, mount_meta: &[u8]) -> Option<String> {
-        let s = String::from_utf8_lossy(mount_meta);
-        if s.is_empty() {
-            None
-        } else {
-            Some(s.into_owned())
-        }
+    fn mount_label(&self) -> Option<String> {
+        self.bucket.clone()
     }
 
-    fn try_parse_display_path(&self, input: &str, mount_meta: &[u8]) -> Option<DisplayPathMatch> {
+    fn try_parse_display_path(&self, input: &str) -> Option<DisplayPathMatch> {
         let rest = input.strip_prefix("s3://")?;
-        let bucket_prefix = String::from_utf8_lossy(mount_meta);
-
-        if bucket_prefix.is_empty() {
-            // Unscoped: any s3:// path matches generically
-            Some(DisplayPathMatch::generic(PathBuf::from_wire_str(rest)))
-        } else {
-            // Scoped: only match if the bucket prefix matches
-            let after_bucket = rest
-                .strip_prefix(bucket_prefix.as_ref())
-                .and_then(|s| s.strip_prefix('/').or(Some(s)))?;
-            Some(DisplayPathMatch::exact(PathBuf::from_wire_str(
-                after_bucket,
-            )))
+        match &self.bucket {
+            // Any s3:// path matches generically.
+            None => Some(DisplayPathMatch::generic(PathBuf::from_wire_str(rest))),
+            Some(bucket) => {
+                let after_bucket = rest
+                    .strip_prefix(bucket.as_str())
+                    .and_then(|s| s.strip_prefix('/').or(Some(s)))?;
+                Some(DisplayPathMatch::exact(PathBuf::from_wire_str(
+                    after_bucket,
+                )))
+            }
         }
     }
 }
 
-pub static S3_VFS_DESCRIPTOR: S3VfsDescriptor = S3VfsDescriptor;
-inventory::submit!(RegisteredDescriptor(&S3_VFS_DESCRIPTOR));
+inventory::submit!(VfsType {
+    name: "s3",
+    display_name: "S3",
+    auto_mount_request: None,
+    decode: super::registry::decode_descriptor::<S3VfsDescriptor>,
+});
 
 // ---------------------------------------------------------------------------
 // S3Vfs
@@ -302,8 +290,7 @@ pub struct S3Vfs {
     region_clients: Mutex<HashMap<String, aws_sdk_s3::Client>>,
     /// Cached bucket → region mapping.
     bucket_regions: Mutex<HashMap<String, String>>,
-    /// When set, the VFS is scoped to this bucket (root = bucket contents).
-    scoped_bucket: Option<String>,
+    descriptor: S3VfsDescriptor,
     /// An explicitly configured mount region pins every bucket to it —
     /// no GetBucketLocation discovery (the IAM policy may not grant it).
     pinned_region: bool,
@@ -404,7 +391,7 @@ impl S3Vfs {
     /// credentials/endpoint/bucket surface only at listing time, after
     /// the mount dialog is gone.
     async fn healthcheck(&self) -> Result<(), Error> {
-        match &self.scoped_bucket {
+        match &self.descriptor.bucket {
             Some(bucket) => {
                 let client = self.client_for_bucket(bucket).await?;
                 client
@@ -440,7 +427,9 @@ impl S3Vfs {
             sdk_config: aws_sdk_s3::config::Builder::from(&sdk_config),
             region_clients: Mutex::new(HashMap::new()),
             bucket_regions: Mutex::new(HashMap::new()),
-            scoped_bucket,
+            descriptor: S3VfsDescriptor {
+                bucket: scoped_bucket,
+            },
             pinned_region,
             notifier: VfsChangeNotifier::new(),
         }
@@ -520,7 +509,7 @@ impl S3Vfs {
         let s = s.trim_start_matches('/');
 
         // When scoped to a bucket, treat the entire path as a prefix within it
-        if let Some(ref bucket) = self.scoped_bucket {
+        if let Some(ref bucket) = self.descriptor.bucket {
             if s.is_empty() {
                 return (Some(bucket.clone()), None);
             }
@@ -687,7 +676,7 @@ impl S3Vfs {
         let mut files = Vec::new();
 
         // ".." entry — skip at the root of a scoped bucket (nowhere to go up to)
-        let at_scoped_root = self.scoped_bucket.is_some() && prefix.is_none();
+        let at_scoped_root = self.descriptor.bucket.is_some() && prefix.is_none();
         if !at_scoped_root {
             files.push(File::parent_dir());
         }
@@ -879,16 +868,8 @@ impl S3Vfs {
 
 #[async_trait::async_trait]
 impl Vfs for S3Vfs {
-    fn descriptor(&self) -> &'static dyn VfsDescriptor {
-        &S3_VFS_DESCRIPTOR
-    }
-
-    fn mount_meta(&self) -> Vec<u8> {
-        self.scoped_bucket
-            .as_deref()
-            .unwrap_or("")
-            .as_bytes()
-            .to_vec()
+    fn descriptor(&self) -> &dyn VfsDescriptor {
+        &self.descriptor
     }
 
     async fn list_files(

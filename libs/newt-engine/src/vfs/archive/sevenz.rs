@@ -31,15 +31,14 @@ use crate::vfs::FileChunk;
 use crate::vfs::{File, FsStats, Mode, Symlink};
 use newt_common::Error;
 use newt_common::path::{Path, PathBuf};
+use serde::{Deserialize, Serialize};
 
 use super::super::open_read_at;
-use super::super::origin::{
-    origin_breadcrumbs, origin_format_path, origin_mount_label, origin_try_parse_display_path,
-};
+use super::super::origin::OriginDisplay;
 use super::super::pipelined_read::PipelinedReader;
+use super::super::registry::decode_descriptor;
 use super::super::{
-    Breadcrumb, DisplayPathMatch, MetadataTraits, RegisteredDescriptor, Vfs, VfsDescriptor,
-    VfsRandomReader,
+    Breadcrumb, DisplayPathMatch, MetadataTraits, Vfs, VfsDescriptor, VfsRandomReader, VfsType,
 };
 use super::stream::{
     INDEX_BUDGET, PACKED_SLICE, ReaderPool, StreamDriver, drive_reader, read_packed,
@@ -61,18 +60,17 @@ const VERIFY_BYTES: u64 = 256 << 10;
 // SevenZArchiveVfsDescriptor
 // ---------------------------------------------------------------------------
 
-#[derive(Debug)]
-pub struct SevenZArchiveVfsDescriptor;
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SevenZArchiveVfsDescriptor {
+    pub origin: OriginDisplay,
+}
 
 impl VfsDescriptor for SevenZArchiveVfsDescriptor {
     fn type_name(&self) -> &'static str {
         "archive_7z"
     }
-    fn display_name(&self) -> &'static str {
+    fn display_name(&self) -> &str {
         "Archive (7z)"
-    }
-    fn auto_mount_request(&self) -> Option<super::super::MountRequest> {
-        None
     }
     fn origin_kind(&self) -> super::super::OriginKind {
         super::super::OriginKind::Entry
@@ -138,19 +136,19 @@ impl VfsDescriptor for SevenZArchiveVfsDescriptor {
         false
     }
 
-    fn format_path(&self, path: &Path, mount_meta: &[u8]) -> String {
-        origin_format_path(path, mount_meta)
+    fn format_path(&self, path: &Path) -> String {
+        self.origin.format_path(path)
     }
-    fn breadcrumbs(&self, path: &Path, mount_meta: &[u8]) -> Vec<Breadcrumb> {
-        origin_breadcrumbs(path, mount_meta)
+    fn breadcrumbs(&self, path: &Path) -> Vec<Breadcrumb> {
+        self.origin.breadcrumbs(path)
     }
-    fn try_parse_display_path(&self, input: &str, mount_meta: &[u8]) -> Option<DisplayPathMatch> {
-        origin_try_parse_display_path(input, mount_meta)
+    fn try_parse_display_path(&self, input: &str) -> Option<DisplayPathMatch> {
+        self.origin.try_parse_display_path(input)
     }
-    fn mount_label(&self, mount_meta: &[u8]) -> Option<String> {
-        origin_mount_label(mount_meta)
+    fn mount_label(&self) -> Option<String> {
+        Some(self.origin.path.clone())
     }
-    fn metadata_traits(&self, _mount_meta: &[u8]) -> MetadataTraits {
+    fn metadata_traits(&self) -> MetadataTraits {
         // Unix-made archives carry a mode in the attributes' high half;
         // there is no owner in the format.
         MetadataTraits {
@@ -160,8 +158,12 @@ impl VfsDescriptor for SevenZArchiveVfsDescriptor {
     }
 }
 
-static SEVENZ_ARCHIVE_VFS_DESCRIPTOR: SevenZArchiveVfsDescriptor = SevenZArchiveVfsDescriptor;
-inventory::submit!(RegisteredDescriptor(&SEVENZ_ARCHIVE_VFS_DESCRIPTOR));
+inventory::submit!(VfsType {
+    name: "archive_7z",
+    display_name: "Archive (7z)",
+    auto_mount_request: None,
+    decode: decode_descriptor::<SevenZArchiveVfsDescriptor>,
+});
 
 // ---------------------------------------------------------------------------
 // SevenZArchiveVfs
@@ -171,7 +173,7 @@ pub struct SevenZArchiveVfs {
     upstream: Arc<dyn Vfs>,
     archive_path: PathBuf,
     origin: VfsPath,
-    mount_meta: Vec<u8>,
+    descriptor: SevenZArchiveVfsDescriptor,
     display_path: String,
     askpass: Option<Arc<dyn crate::askpass::AskpassProvider>>,
     reporter: Arc<dyn super::super::ProgressReporter>,
@@ -215,7 +217,7 @@ impl SevenZArchiveVfs {
         upstream: Arc<dyn Vfs>,
         archive_path: PathBuf,
         origin: VfsPath,
-        mount_meta: Vec<u8>,
+        origin_display: OriginDisplay,
         display_path: String,
         askpass: Option<Arc<dyn crate::askpass::AskpassProvider>>,
         reporter: Arc<dyn super::super::ProgressReporter>,
@@ -224,7 +226,9 @@ impl SevenZArchiveVfs {
             upstream,
             archive_path,
             origin,
-            mount_meta,
+            descriptor: SevenZArchiveVfsDescriptor {
+                origin: origin_display,
+            },
             display_path,
             askpass,
             reporter,
@@ -717,16 +721,12 @@ fn build_tree(
 
 #[async_trait::async_trait]
 impl Vfs for SevenZArchiveVfs {
-    fn descriptor(&self) -> &'static dyn VfsDescriptor {
-        &SEVENZ_ARCHIVE_VFS_DESCRIPTOR
+    fn descriptor(&self) -> &dyn VfsDescriptor {
+        &self.descriptor
     }
 
     fn origin(&self) -> Option<&VfsPath> {
         Some(&self.origin)
-    }
-
-    fn mount_meta(&self) -> Vec<u8> {
-        self.mount_meta.clone()
     }
 
     async fn list_files(

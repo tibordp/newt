@@ -161,14 +161,10 @@ impl BatchRenameSession {
                 let (exact_names, style, copies) = vfs_info
                     .as_ref()
                     .and_then(|vi| {
-                        let (desc, meta) = vi.descriptor(dir.vfs_id)?;
+                        let desc = vi.descriptor(dir.vfs_id)?;
                         let copies = (!desc.can_rename())
                             .then(|| vi.display_name(dir.vfs_id).unwrap_or_default());
-                        Some((
-                            desc.exact_names(),
-                            PathStyle::from_mount_meta(&meta),
-                            copies,
-                        ))
+                        Some((desc.exact_names(), desc.path_style(), copies))
                     })
                     .unwrap_or((false, PathStyle::Unix, None));
                 folders.push(Folder {

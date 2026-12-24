@@ -3,7 +3,7 @@ use std::sync::Arc;
 use newt_common::Error;
 
 use super::Vfs;
-use super::origin::build_origin_meta;
+use super::origin::OriginDisplay;
 use newt_common::path::VfsPath;
 
 mod stream;
@@ -14,10 +14,10 @@ mod sevenz;
 mod tar;
 mod zip;
 
-pub use self::compressed::CompressedFileVfs;
-pub use self::sevenz::SevenZArchiveVfs;
-pub use self::tar::TarArchiveVfs;
-pub use self::zip::ZipArchiveVfs;
+pub use self::compressed::{CompressedFileVfs, CompressedFileVfsDescriptor};
+pub use self::sevenz::{SevenZArchiveVfs, SevenZArchiveVfsDescriptor};
+pub use self::tar::{TarArchiveVfs, TarArchiveVfsDescriptor};
+pub use self::zip::{ZipArchiveVfs, ZipArchiveVfsDescriptor};
 
 /// Which reader a `MountRequest::Archive` opens the file with. The host
 /// picks it from its file associations; the mount never second-guesses
@@ -36,9 +36,7 @@ pub enum ArchiveFormat {
 
 /// Build an archive VFS from a `MountRequest::Archive`. Resolves the
 /// upstream VFS holding the archive bytes via the registry and opens it
-/// with the reader `format` names. The archive's display path (origin rendered through the upstream's
-/// `format_path`) is stamped into `mount_meta` so the mounted VFS keeps
-/// a stable label even after the origin is unmounted.
+/// with the reader `format` names.
 ///
 /// For ZIP archives the mount itself never prompts: the central
 /// directory is always cleartext, so listing always works. The askpass
@@ -53,14 +51,15 @@ pub async fn mount(
 ) -> Result<Arc<dyn Vfs>, Error> {
     log::info!("mounting archive VFS for origin={}", origin);
     let (upstream_vfs, archive_path) = ctx.registry.resolve(&origin)?;
-    let (mount_meta, display_path) = build_origin_meta(upstream_vfs.as_ref(), &origin);
+    let origin_display = OriginDisplay::new(upstream_vfs.descriptor(), &archive_path);
+    let display_path = origin_display.path.clone();
 
     let vfs: Arc<dyn Vfs> = match format {
         ArchiveFormat::Zip => Arc::new(ZipArchiveVfs::new(
             upstream_vfs,
             archive_path,
             origin,
-            mount_meta,
+            origin_display,
             display_path,
             ctx.askpass_provider.cloned(),
             ctx.progress_reporter.clone(),
@@ -69,7 +68,7 @@ pub async fn mount(
             upstream_vfs,
             archive_path,
             origin,
-            mount_meta,
+            origin_display,
             display_path,
             ctx.askpass_provider.cloned(),
             ctx.progress_reporter.clone(),
@@ -78,14 +77,14 @@ pub async fn mount(
             upstream_vfs,
             archive_path,
             origin,
-            mount_meta,
+            origin_display,
             ctx.progress_reporter.clone(),
         )),
         ArchiveFormat::Compressed => Arc::new(CompressedFileVfs::new(
             upstream_vfs,
             archive_path,
             origin,
-            mount_meta,
+            origin_display,
             display_path,
             ctx.progress_reporter.clone(),
         )),

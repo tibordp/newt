@@ -117,9 +117,9 @@ pub const API_VFS_LIST_RECURSIVE: Api = Api(642);
 pub const API_VFS_EXCHANGE: Api = Api(644);
 pub const API_VFS_IS_PACKAGE: Api = Api(645);
 pub const API_VFS_ROOTS: Api = Api(646);
-/// The served filesystem's own `mount_meta`: a mount-only agent's report of
-/// what it serves, asked once at mount.
-pub const API_VFS_MOUNT_META: Api = Api(647);
+/// The served filesystem's descriptor: a mount-only agent's report of what it
+/// serves, asked once at mount.
+pub const API_VFS_DESCRIPTOR: Api = Api(647);
 
 // Host UI APIs — invoked by the agent, handled by the Tauri host.
 pub const API_HOST_ASKPASS: Api = Api(624);

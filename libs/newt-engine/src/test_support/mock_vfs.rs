@@ -8,8 +8,7 @@ use parking_lot::Mutex;
 use tokio::sync::mpsc;
 
 use crate::vfs::{
-    Breadcrumb, DisplayPathMatch, MountRequest, Vfs, VfsAsyncWriter, VfsDescriptor, VfsMetadata,
-    VfsSpaceInfo,
+    Breadcrumb, DisplayPathMatch, Vfs, VfsAsyncWriter, VfsDescriptor, VfsMetadata, VfsSpaceInfo,
 };
 use crate::vfs::{File, Mode, Symlink};
 
@@ -76,7 +75,7 @@ fn check_failure_in(
 // ---------------------------------------------------------------------------
 
 /// Where a `create_new` write finds out the destination exists.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub enum MockRefusal {
     /// When opening, as local files do.
     AtOpen,
@@ -84,7 +83,7 @@ pub enum MockRefusal {
     AtFinish,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct MockVfsConfig {
     pub can_read: bool,
     /// Mimic object stores (S3): `read_range` starting at or past the
@@ -155,10 +154,10 @@ impl Default for MockVfsConfig {
 }
 
 // ---------------------------------------------------------------------------
-// MockVfsDescriptor (leaked for 'static lifetime in tests)
+// MockVfsDescriptor
 // ---------------------------------------------------------------------------
 
-#[derive(Debug)]
+#[derive(Debug, serde::Serialize)]
 struct MockVfsDescriptor {
     config: MockVfsConfig,
 }
@@ -167,11 +166,8 @@ impl VfsDescriptor for MockVfsDescriptor {
     fn type_name(&self) -> &'static str {
         "mock"
     }
-    fn display_name(&self) -> &'static str {
+    fn display_name(&self) -> &str {
         "Mock"
-    }
-    fn auto_mount_request(&self) -> Option<MountRequest> {
-        None
     }
     fn can_watch(&self) -> bool {
         false
@@ -230,13 +226,13 @@ impl VfsDescriptor for MockVfsDescriptor {
     fn can_hard_link(&self) -> bool {
         false
     }
-    fn format_path(&self, path: &Path, _mount_meta: &[u8]) -> String {
+    fn format_path(&self, path: &Path) -> String {
         crate::vfs::unix_display_path(path)
     }
-    fn breadcrumbs(&self, _path: &Path, _mount_meta: &[u8]) -> Vec<Breadcrumb> {
+    fn breadcrumbs(&self, _path: &Path) -> Vec<Breadcrumb> {
         Vec::new()
     }
-    fn try_parse_display_path(&self, _input: &str, _mount_meta: &[u8]) -> Option<DisplayPathMatch> {
+    fn try_parse_display_path(&self, _input: &str) -> Option<DisplayPathMatch> {
         None
     }
 }
@@ -252,7 +248,7 @@ pub struct MockVfs {
     /// separators and round-trip through the VFS path type.
     entries: Arc<Mutex<BTreeMap<String, MockEntry>>>,
     failures: Arc<Mutex<Vec<FailureSpec>>>,
-    descriptor: &'static dyn VfsDescriptor,
+    descriptor: MockVfsDescriptor,
     strict_range_reads: bool,
     trashed: Mutex<Vec<String>>,
     /// Mimic a case-insensitive volume (NTFS, APFS-CI, exFAT): entries are
@@ -551,8 +547,8 @@ impl MockVfs {
 
 #[async_trait]
 impl Vfs for MockVfs {
-    fn descriptor(&self) -> &'static dyn VfsDescriptor {
-        self.descriptor
+    fn descriptor(&self) -> &dyn VfsDescriptor {
+        &self.descriptor
     }
 
     async fn list_files(
@@ -1652,9 +1648,9 @@ impl MockVfsBuilder {
         let exchange = self.config.exchange;
         let list_latency = self.config.list_latency;
         let read_latency = self.config.read_latency;
-        let descriptor: &'static dyn VfsDescriptor = Box::leak(Box::new(MockVfsDescriptor {
+        let descriptor = MockVfsDescriptor {
             config: self.config,
-        }));
+        };
 
         Arc::new(MockVfs {
             entries: Arc::new(Mutex::new(self.entries)),

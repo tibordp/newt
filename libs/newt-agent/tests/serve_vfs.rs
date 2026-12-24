@@ -8,12 +8,10 @@ use tokio::io::{AsyncReadExt, BufReader};
 
 use newt_common::path::PathBuf as VfsPathBuf;
 use newt_engine::api::API_LIST_FILES;
-use newt_engine::api::API_VFS_MOUNT_META;
+use newt_engine::api::API_VFS_DESCRIPTOR;
 use newt_engine::connect::{AgentMode, ConnectLog, SpawnSpec, make_stream};
 use newt_engine::vfs::agent::AgentConnectionGuard;
-use newt_engine::vfs::{
-    NamedStreams, PathStyle, RemoteVfs, Vfs, mount_named_streams, relabel_mount_meta,
-};
+use newt_engine::vfs::{EncodedDescriptor, NativeFs, NativeFsDescriptor, RemoteVfs, Vfs};
 use newt_rpc::Communicator;
 
 fn agent_binary() -> &'static str {
@@ -34,12 +32,12 @@ async fn proxy_for(mut child: tokio::process::Child) -> (Arc<RemoteVfs>, Communi
     let communicator = Communicator::new(stream);
 
     let guard = AgentConnectionGuard::new(child, None);
-    let mount_meta = served_mount_meta(&communicator, "Docker", "test")
+    let descriptor = served_descriptor(&communicator, "Docker", "test")
         .await
         .unwrap();
     let vfs = Arc::new(RemoteVfs::for_agent(
         communicator.clone(),
-        mount_meta,
+        descriptor,
         guard,
     ));
     (vfs, communicator)
@@ -47,16 +45,20 @@ async fn proxy_for(mut child: tokio::process::Child) -> (Arc<RemoteVfs>, Communi
 
 /// The agent's own description of what it serves, named by the mounting
 /// side, as an agent mount takes it.
-async fn served_mount_meta(
+async fn served_descriptor(
     communicator: &Communicator,
     kind: &str,
     label: &str,
-) -> Result<Vec<u8>, newt_common::Error> {
-    let served: Vec<u8> = communicator
-        .invoke(API_VFS_MOUNT_META, &())
+) -> Result<NativeFsDescriptor, newt_common::Error> {
+    let served: EncodedDescriptor = communicator
+        .invoke(API_VFS_DESCRIPTOR, &())
         .await
         .map_err(|e| newt_common::Error::custom(e.to_string()))?;
-    Ok(relabel_mount_meta(&served, kind, label))
+    Ok(NativeFsDescriptor::of_agent(
+        &served,
+        kind.to_string(),
+        label.to_string(),
+    ))
 }
 
 #[tokio::test]
@@ -74,18 +76,12 @@ async fn serve_vfs_lists_and_reads_files() {
         .spawn()
         .unwrap();
 
-    let (vfs, _communicator) = proxy_for(child).await;
+    let (vfs, communicator) = proxy_for(child).await;
 
     // Descriptor identity: an agent mount must not masquerade as "remote".
     assert_eq!(vfs.descriptor().type_name(), "agent");
-    assert_eq!(
-        vfs.descriptor().mount_label(&vfs.mount_meta()),
-        Some("test".to_string())
-    );
-    assert_eq!(
-        newt_engine::vfs::mount_meta_kind(&vfs.mount_meta()),
-        Some("Docker".to_string())
-    );
+    assert_eq!(vfs.descriptor().display_name(), "Docker");
+    assert_eq!(vfs.descriptor().mount_label(), Some("test".to_string()));
     // The roots are asked of the agent, as they are now.
     assert_eq!(
         vfs.roots().await.unwrap(),
@@ -93,10 +89,12 @@ async fn serve_vfs_lists_and_reads_files() {
     );
     // What it serves is described by the agent, not assumed by the mount.
     assert_eq!(
-        PathStyle::from_mount_meta(&vfs.mount_meta()),
-        PathStyle::host()
+        served_descriptor(&communicator, "Docker", "test")
+            .await
+            .unwrap()
+            .fs,
+        NativeFs::this_machine()
     );
-    assert_eq!(mount_named_streams(&vfs.mount_meta()), NamedStreams::host());
 
     // list_files through the proxy hits the sub-agent's LocalVfs.
     let listing = vfs
@@ -217,10 +215,10 @@ async fn bootstrap_spawns_serve_vfs_agent() {
 
     let communicator = Communicator::new(spawned.stream);
     let guard = AgentConnectionGuard::new(spawned.child, spawned.askpass);
-    let mount_meta = served_mount_meta(&communicator, "Custom", "bootstrap-test")
+    let descriptor = served_descriptor(&communicator, "Custom", "bootstrap-test")
         .await
         .unwrap();
-    let vfs = RemoteVfs::for_agent(communicator, mount_meta, guard);
+    let vfs = RemoteVfs::for_agent(communicator, descriptor, guard);
 
     let listing = vfs.list_files(&VfsPathBuf::root(), None).await.unwrap();
     assert!(!listing.files.is_empty());
@@ -252,8 +250,8 @@ async fn bootstrap_and_list(
     .await?;
     let communicator = Communicator::new(spawned.stream);
     let guard = AgentConnectionGuard::new(spawned.child, spawned.askpass);
-    let mount_meta = served_mount_meta(&communicator, "Custom", "bootstrap-test").await?;
-    let vfs = RemoteVfs::for_agent(communicator, mount_meta, guard);
+    let descriptor = served_descriptor(&communicator, "Custom", "bootstrap-test").await?;
+    let vfs = RemoteVfs::for_agent(communicator, descriptor, guard);
     vfs.list_files(&VfsPathBuf::root(), None).await.map(|_| ())
 }
 

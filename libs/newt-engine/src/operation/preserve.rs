@@ -311,10 +311,7 @@ async fn copy_streams(
 ) -> Result<(), newt_common::Error> {
     use tokio::io::AsyncReadExt;
     for stream in streams {
-        let target =
-            destination
-                .descriptor()
-                .stream_path(path, &stream.name, &destination.mount_meta())?;
+        let target = destination.descriptor().stream_path(path, &stream.name)?;
         let mut reader = cancellable(cancel, source.open_read_async(&stream.path)).await?;
         let mut writer = cancellable(
             cancel,

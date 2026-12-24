@@ -45,11 +45,9 @@ pub enum MountRequest {
         params: Box<search::SearchParams>,
     },
     /// Expose the requesting side's own filesystem (the client-local FS
-    /// in a remote session). `mount_meta` is supplied by the requester —
-    /// only the owner can describe its FS, and the resulting `RemoteVfs`
-    /// can't derive it (its `mount_meta()` is sync, no RPC).
+    /// in a remote session), which only that side can describe.
     Remote {
-        mount_meta: Vec<u8>,
+        fs: super::NativeFs,
     },
     /// Spawn an FS-only sub-agent over a transport (SSH, docker, …) and
     /// mount its local filesystem. See `vfs::agent`.
@@ -81,17 +79,25 @@ pub fn sniff_mount_request(header: &[u8], origin: VfsPath) -> Option<MountReques
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct MountResponse {
     pub vfs_id: VfsId,
-    pub type_name: String,
-    pub mount_meta: Vec<u8>,
+    pub descriptor: super::EncodedDescriptor,
     pub origin: Option<VfsPath>,
 }
 
-/// Client-side descriptor + metadata for a mounted VFS.
+/// The host's record of a mounted VFS.
 pub struct MountedVfsInfo {
     pub vfs_id: VfsId,
-    pub descriptor: &'static dyn VfsDescriptor,
-    pub mount_meta: Vec<u8>,
+    pub descriptor: Arc<dyn VfsDescriptor>,
     pub origin: Option<VfsPath>,
+}
+
+impl From<MountResponse> for MountedVfsInfo {
+    fn from(response: MountResponse) -> Self {
+        Self {
+            vfs_id: response.vfs_id,
+            descriptor: response.descriptor.decode(),
+            origin: response.origin,
+        }
+    }
 }
 
 #[async_trait::async_trait]
@@ -279,7 +285,7 @@ impl VfsManager for VfsRegistryManager {
                 credentials,
             } => super::S3Vfs::mount(region, bucket, credentials, &ctx).await?,
             MountRequest::Sftp { host } => super::SftpVfs::mount(host, &ctx).await?,
-            MountRequest::Remote { mount_meta } => super::RemoteVfs::mount(&ctx, mount_meta)?,
+            MountRequest::Remote { fs } => super::RemoteVfs::mount(&ctx, fs)?,
             MountRequest::Agent { spec, kind, label } => {
                 super::agent::mount(spec, kind, label, &ctx).await?
             }
@@ -297,18 +303,13 @@ impl VfsManager for VfsRegistryManager {
             }
         };
 
-        let mount_meta = vfs.mount_meta();
-        let type_name = vfs.descriptor().type_name().to_string();
-        let origin = vfs.origin().cloned();
-        self.registry.insert(vfs_id, vfs);
-        log::info!("mounted {} VFS as vfs_id={:?}", type_name, vfs_id);
-
-        Ok(MountResponse {
+        let response = MountResponse {
             vfs_id,
-            type_name,
-            mount_meta,
-            origin,
-        })
+            descriptor: super::EncodedDescriptor::new(vfs.descriptor()),
+            origin: vfs.origin().cloned(),
+        };
+        self.registry.insert(vfs_id, vfs);
+        Ok(response)
     }
 
     async fn unmount(&self, vfs_id: VfsId) -> Result<(), Error> {

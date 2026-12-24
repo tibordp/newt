@@ -514,11 +514,10 @@ async fn build_delete(
     let to_trash = !permanent && global.preferences().settings().behavior.delete_to_trash;
     if to_trash {
         let vfs_info = ctx.vfs_info().map_err(err)?;
-        if let Some(target) = targets.iter().find(|t| {
-            !vfs_info
-                .descriptor(t.vfs_id)
-                .is_some_and(|(d, _)| d.can_trash())
-        }) {
+        if let Some(target) = targets
+            .iter()
+            .find(|t| !vfs_info.descriptor(t.vfs_id).is_some_and(|d| d.can_trash()))
+        {
             return Err(format!(
                 "{} has no trash here (use --permanent to delete it)",
                 ctx.format_vfs_path(target)

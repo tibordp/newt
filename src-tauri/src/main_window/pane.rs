@@ -472,7 +472,7 @@ impl Pane {
             && self
                 .vfs_info
                 .descriptor(target.vfs_id)
-                .is_some_and(|(d, _)| d.can_revalidate())
+                .is_some_and(|d| d.can_revalidate())
         {
             match self.fs.revalidate(target.vfs_id).await {
                 Ok(_) => {}
@@ -674,7 +674,7 @@ impl Pane {
                     Error::Cancelled => Ok(outcome),
                     e => {
                         let shown = match self.vfs_info.descriptor(target.vfs_id) {
-                            Some((desc, meta)) => desc.format_path(&target.path, &meta),
+                            Some(desc) => desc.format_path(&target.path),
                             None => target.to_string(),
                         };
                         Err(Error::Custom(format!("Cannot open {shown}: {e}")))
@@ -743,7 +743,7 @@ impl Pane {
                 // origin filename. Only for Entry origins: exiting a search
                 // lands *inside* its Directory origin, where the origin's
                 // own name isn't an entry.
-                if let Some((desc, _)) = self.vfs_info.descriptor(old_file_list.path().vfs_id)
+                if let Some(desc) = self.vfs_info.descriptor(old_file_list.path().vfs_id)
                     && desc.origin_kind() == OriginKind::Entry
                     && let Some(origin) = self.vfs_info.origin(old_file_list.path().vfs_id)
                     && let Some(name) = origin.file_name()
@@ -862,10 +862,10 @@ impl Pane {
             // the pane's VFS × preference gate. Nothing applicable →
             // no request at all (no RPC round-trip on e.g. S3 panes).
             let enrichers: Vec<String> = match self.vfs_info.descriptor(path.vfs_id) {
-                Some((vfs_descriptor, _)) => newt_engine::enrich::all_enricher_descriptors()
+                Some(vfs_descriptor) => newt_engine::enrich::all_enricher_descriptors()
                     .filter(|d| {
                         d.automatic()
-                            && d.applies_to_vfs(vfs_descriptor)
+                            && d.applies_to_vfs(vfs_descriptor.as_ref())
                             && !disabled.iter().any(|id| id == d.id())
                     })
                     .map(|d| d.id().to_string())
@@ -967,14 +967,14 @@ impl Pane {
     }
 
     fn update_display(&self, ws: &mut PaneViewState) {
-        if let Some((desc, meta)) = self.vfs_info.descriptor(ws.path.vfs_id) {
-            ws.display_path = desc.format_path(&ws.path.path, &meta);
+        if let Some(desc) = self.vfs_info.descriptor(ws.path.vfs_id) {
+            ws.display_path = desc.format_path(&ws.path.path);
             ws.vfs_display_name = self
                 .vfs_info
                 .display_name(ws.path.vfs_id)
                 .unwrap_or_default();
             ws.vfs_type_name = desc.type_name().to_string();
-            ws.metadata_traits = desc.metadata_traits(&meta);
+            ws.metadata_traits = desc.metadata_traits();
         } else {
             ws.display_path = ws.path.to_string();
             ws.vfs_display_name = String::new();
@@ -983,9 +983,9 @@ impl Pane {
         }
         ws.is_host_local = self.vfs_info.is_host_local(ws.path.vfs_id);
         let shown_path = ws.pending_path.as_ref().unwrap_or(&ws.path);
-        if let Some((shown_desc, shown_meta)) = self.vfs_info.descriptor(shown_path.vfs_id) {
+        if let Some(shown_desc) = self.vfs_info.descriptor(shown_path.vfs_id) {
             ws.breadcrumbs = shown_desc
-                .breadcrumbs(&shown_path.path, &shown_meta)
+                .breadcrumbs(&shown_path.path)
                 .into_iter()
                 .map(|crumb| PaneBreadcrumb {
                     path: Self::resolve_breadcrumb(
@@ -1011,7 +1011,7 @@ impl Pane {
 
         // Skip auto-refresh for VFS types that don't support it (e.g. S3, SFTP, archives)
         if !force
-            && let Some((desc, _)) = self.vfs_info.descriptor(expected_path.vfs_id)
+            && let Some(desc) = self.vfs_info.descriptor(expected_path.vfs_id)
             && !desc.auto_refresh()
         {
             return Ok(());
@@ -1041,7 +1041,7 @@ impl Pane {
         let note = self
             .vfs_info
             .descriptor(view_state.path.vfs_id)
-            .and_then(|(desc, meta)| desc.breadcrumbs(&view_state.path.path, &meta).pop()?.note);
+            .and_then(|desc| desc.breadcrumbs(&view_state.path.path).pop()?.note);
         HistoryEntry {
             path: view_state.path.clone(),
             focused: view_state.focused.clone(),
@@ -1100,7 +1100,7 @@ impl Pane {
         let separators = self
             .vfs_info
             .descriptor(vfs_id)
-            .map(|(_, meta)| PathStyle::from_mount_meta(&meta))
+            .map(|desc| desc.path_style())
             .unwrap_or(PathStyle::Unix)
             .separators();
         let path = if rel.starts_with(separators) {
@@ -1112,7 +1112,7 @@ impl Pane {
             // land on the unlistable `\\?\` position there.
             self.vfs_info
                 .descriptor(vfs_id)
-                .map(|(desc, meta)| desc.root_of(&base.path, &meta))
+                .map(|desc| desc.root_of(&base.path))
                 .unwrap_or_else(newt_common::path::PathBuf::root)
         } else {
             base.path.clone()
@@ -1152,12 +1152,12 @@ impl Pane {
                     // go above a drive/share root.
                     let popped = vfs_info
                         .descriptor(vfs_id)
-                        .and_then(|(desc, meta)| desc.navigable_parent(&path, &meta));
+                        .and_then(|desc| desc.navigable_parent(&path));
                     match popped {
                         Some(parent) => path = parent,
                         None => {
                             // At root — try to escape to origin VFS.
-                            if let Some((desc, _)) = vfs_info.descriptor(vfs_id)
+                            if let Some(desc) = vfs_info.descriptor(vfs_id)
                                 && desc.origin_kind() != OriginKind::None
                                 && let Some(origin) = vfs_info.origin(vfs_id)
                             {
@@ -2112,8 +2112,8 @@ impl PaneViewState {
         let source_display = f.source.as_ref().and_then(|src| {
             let parent = src.parent()?;
             let info = self.vfs_info.as_ref()?;
-            let (desc, meta) = info.descriptor(src.vfs_id)?;
-            Some(desc.format_path(&parent.path, &meta))
+            let desc = info.descriptor(src.vfs_id)?;
+            Some(desc.format_path(&parent.path))
         });
         let annotations = self
             .enrichments
@@ -3015,44 +3015,33 @@ fn compile_select_pattern(pattern: &str) -> Option<NameMatcher> {
 
 #[cfg(test)]
 mod tests {
+    use newt_engine::vfs::{
+        NativeFsDescriptor, OriginDisplay, TarArchiveVfsDescriptor, VfsDescriptor,
+    };
+
     use super::*;
 
-    /// Mounted VFSes by id: descriptor type, mount meta, and origin.
-    struct Mounts(Vec<(VfsId, &'static str, Vec<u8>, Option<VfsPath>)>);
+    /// Mounted VFSes by id, with their origins.
+    struct Mounts(Vec<(VfsId, Arc<dyn VfsDescriptor>, Option<VfsPath>)>);
 
     impl Mounts {
-        fn mount(
-            &mut self,
-            id: u32,
-            type_name: &'static str,
-            meta: Vec<u8>,
-            origin: Option<VfsPath>,
-        ) {
-            self.0.push((VfsId(id), type_name, meta, origin));
+        fn mount_native(&mut self, id: u32, style: PathStyle) {
+            let mut descriptor = NativeFsDescriptor::this_machine();
+            descriptor.fs.style = style;
+            self.0.push((VfsId(id), Arc::new(descriptor), None));
         }
 
-        /// An archive mounted from `origin`, its meta built as
-        /// `build_origin_meta` builds it.
         fn mount_archive(&mut self, id: u32, origin: VfsPath) {
-            let (desc, meta) = self.descriptor(origin.vfs_id).unwrap();
-            let crumbs: Vec<String> = desc
-                .breadcrumbs(&origin.path, &meta)
-                .into_iter()
-                .map(|b| b.label)
-                .collect();
-            let sep = if crumbs.iter().any(|c| c.ends_with('\\')) {
-                '\\'
-            } else {
-                '/'
+            let upstream = self.descriptor(origin.vfs_id).unwrap();
+            let descriptor = TarArchiveVfsDescriptor {
+                origin: OriginDisplay::new(upstream.as_ref(), &origin.path),
             };
-            let display = desc.format_path(&origin.path, &meta);
-            let meta = bincode::serialize(&(display, crumbs, sep)).unwrap();
-            self.mount(id, "archive", meta, Some(origin));
+            self.0.push((VfsId(id), Arc::new(descriptor), Some(origin)));
         }
 
         fn crumb_targets(&self, at: VfsPath) -> Vec<(String, u32, String)> {
-            let (desc, meta) = self.descriptor(at.vfs_id).unwrap();
-            desc.breadcrumbs(&at.path, &meta)
+            let desc = self.descriptor(at.vfs_id).unwrap();
+            desc.breadcrumbs(&at.path)
                 .into_iter()
                 .map(|crumb| {
                     let target = Pane::resolve_breadcrumb(self, at.vfs_id, &crumb.nav_path);
@@ -3067,18 +3056,12 @@ mod tests {
     }
 
     impl VfsInfo for Mounts {
-        fn descriptor(
-            &self,
-            vfs_id: VfsId,
-        ) -> Option<(&'static dyn newt_engine::vfs::VfsDescriptor, Vec<u8>)> {
-            let (_, type_name, meta, _) = self.0.iter().find(|m| m.0 == vfs_id)?;
-            Some((
-                newt_engine::vfs::registry::lookup_descriptor(type_name)?,
-                meta.clone(),
-            ))
+        fn descriptor(&self, vfs_id: VfsId) -> Option<Arc<dyn VfsDescriptor>> {
+            let (_, descriptor, _) = self.0.iter().find(|m| m.0 == vfs_id)?;
+            Some(descriptor.clone())
         }
         fn origin(&self, vfs_id: VfsId) -> Option<VfsPath> {
-            self.0.iter().find(|m| m.0 == vfs_id)?.3.clone()
+            self.0.iter().find(|m| m.0 == vfs_id)?.2.clone()
         }
         fn is_host_local(&self, _: VfsId) -> bool {
             false
@@ -3105,7 +3088,7 @@ mod tests {
     #[test]
     fn breadcrumbs_of_a_nested_archive_lead_out_through_each_origin() {
         let mut mounts = Mounts(Vec::new());
-        mounts.mount(0, "local", PathStyle::Unix.encode(), None);
+        mounts.mount_native(0, PathStyle::Unix);
         mounts.mount_archive(2, at(0, "/home/demo/w.tar"));
         mounts.mount_archive(3, at(2, "/w/inner.zip"));
         assert_eq!(
@@ -3125,7 +3108,7 @@ mod tests {
     #[test]
     fn breadcrumbs_on_a_windows_drive_lead_to_their_own_directories() {
         let mut mounts = Mounts(Vec::new());
-        mounts.mount(0, "local", PathStyle::Windows.encode(), None);
+        mounts.mount_native(0, PathStyle::Windows);
         mounts.mount_archive(2, at(0, "/?/C:/Users/demo/w.zip"));
         assert_eq!(
             mounts.crumb_targets(at(0, "/?/C:/Users/demo")),

@@ -421,7 +421,7 @@ fn shell_flavor(ctx: &MainWindowContext) -> Result<ShellFlavor, Error> {
     let style = ctx
         .vfs_info()?
         .descriptor(newt_common::path::VfsId::ROOT)
-        .map(|(_, meta)| newt_engine::vfs::PathStyle::from_mount_meta(&meta))
+        .map(|desc| desc.path_style())
         .unwrap_or(newt_engine::vfs::PathStyle::Unix);
     Ok(ShellFlavor::of(style))
 }

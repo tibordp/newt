@@ -13,128 +13,9 @@ use crate::askpass::{AskpassProvider, CancelAskpass};
 use crate::connect::{AgentMode, ConnectLog, SpawnSpec};
 use crate::vfs::mount::MountContext;
 use newt_common::Error;
-use newt_common::path::{Path, PathBuf};
 use newt_rpc::Communicator;
 
-use super::{
-    Breadcrumb, DisplayPathMatch, PathStyle, RegisteredDescriptor, RemoteVfs, Vfs, VfsDescriptor,
-    VfsProgress, mount_meta_label, relabel_mount_meta,
-};
-
-// ---------------------------------------------------------------------------
-// AgentVfsDescriptor — same shape as RemoteVfsDescriptor (both proxy a
-// LocalVfs over RPC), but a distinct type_name: "remote" is the
-// client-local FS with direction-flipped display names and hairpin
-// treatment in remote sessions, which an agent mount must not inherit.
-// ---------------------------------------------------------------------------
-
-#[derive(Debug)]
-pub struct AgentVfsDescriptor;
-
-impl VfsDescriptor for AgentVfsDescriptor {
-    fn type_name(&self) -> &'static str {
-        "agent"
-    }
-    fn display_name(&self) -> &'static str {
-        "Remote"
-    }
-    fn auto_mount_request(&self) -> Option<super::MountRequest> {
-        None
-    }
-    fn can_watch(&self) -> bool {
-        true
-    }
-    fn can_read(&self) -> bool {
-        true
-    }
-    fn can_overwrite(&self) -> bool {
-        true
-    }
-    fn can_create_directory(&self) -> bool {
-        true
-    }
-    fn can_create_symlink(&self) -> bool {
-        true
-    }
-    fn can_touch(&self) -> bool {
-        true
-    }
-    fn can_truncate(&self) -> bool {
-        true
-    }
-    fn can_write_range(&self) -> bool {
-        true
-    }
-    fn can_set_metadata(&self) -> bool {
-        true
-    }
-    fn can_remove(&self) -> bool {
-        true
-    }
-    fn can_remove_tree(&self) -> bool {
-        false
-    }
-    fn can_trash(&self) -> bool {
-        true
-    }
-    fn has_symlinks(&self) -> bool {
-        true
-    }
-    fn can_stat_directories(&self) -> bool {
-        true
-    }
-    fn can_fs_stats(&self) -> bool {
-        true
-    }
-    fn can_rename(&self) -> bool {
-        true
-    }
-    fn can_copy_within(&self) -> bool {
-        true
-    }
-    fn can_hard_link(&self) -> bool {
-        true
-    }
-
-    fn format_path(&self, path: &Path, mount_meta: &[u8]) -> String {
-        super::path_style::local_display_path(path, PathStyle::from_mount_meta(mount_meta))
-    }
-
-    fn breadcrumbs(&self, path: &Path, mount_meta: &[u8]) -> Vec<Breadcrumb> {
-        super::path_style::local_breadcrumbs(path, PathStyle::from_mount_meta(mount_meta))
-    }
-
-    fn navigable_parent(&self, path: &Path, mount_meta: &[u8]) -> Option<PathBuf> {
-        super::path_style::navigable_parent(path, PathStyle::from_mount_meta(mount_meta))
-    }
-
-    fn mount_label(&self, mount_meta: &[u8]) -> Option<String> {
-        mount_meta_label(mount_meta)
-    }
-
-    fn try_parse_display_path(&self, _input: &str, _mount_meta: &[u8]) -> Option<DisplayPathMatch> {
-        None
-    }
-
-    fn metadata_traits(&self, mount_meta: &[u8]) -> super::MetadataTraits {
-        super::path_style::metadata_traits_from_meta(mount_meta)
-    }
-
-    fn stream_path(&self, path: &Path, name: &str, mount_meta: &[u8]) -> Result<PathBuf, Error> {
-        super::path_style::stream_path(path, name, super::mount_named_streams(mount_meta))
-    }
-
-    fn can_set_created(&self, mount_meta: &[u8]) -> bool {
-        super::path_style::sets_created_from_meta(mount_meta)
-    }
-
-    fn can_set_owner_by_name(&self, mount_meta: &[u8]) -> bool {
-        PathStyle::from_mount_meta(mount_meta) == PathStyle::Unix
-    }
-}
-
-pub static AGENT_VFS_DESCRIPTOR: AgentVfsDescriptor = AgentVfsDescriptor;
-inventory::submit!(RegisteredDescriptor(&AGENT_VFS_DESCRIPTOR));
+use super::{EncodedDescriptor, NativeFsDescriptor, RemoteVfs, Vfs, VfsProgress};
 
 // ---------------------------------------------------------------------------
 // Connection lifetime
@@ -222,7 +103,7 @@ pub async fn mount(
         reporter: ctx.progress_reporter.clone(),
         lines: parking_lot::Mutex::new(Vec::new()),
     });
-    let result = mount_inner(spec, &kind, &label, log.clone(), ctx).await;
+    let result = mount_inner(spec, kind, label, log.clone(), ctx).await;
     // The spawn-progress lines above are one-shot; clear them regardless of
     // outcome so a failed mount doesn't leave a stale progress entry.
     ctx.progress_reporter.report(None);
@@ -241,8 +122,8 @@ pub async fn mount(
 
 async fn mount_inner(
     spec: SpawnSpec,
-    kind: &str,
-    label: &str,
+    kind: String,
+    label: String,
     log: Arc<MountConnectLog>,
     ctx: &MountContext<'_>,
 ) -> Result<Arc<dyn Vfs>, Error> {
@@ -278,17 +159,17 @@ async fn mount_inner(
 
     let guard = AgentConnectionGuard::new(spawned.child, spawned.askpass);
 
-    // The sub-agent describes the filesystem it serves (path style, stream
-    // convention); this side only names the mount. Asking is also
-    // the startup probe: the bootstrap transports handshake before RPC,
-    // but the direct-exec ones don't — without it, an agent that dies on
-    // exec (wrong arch, missing interpreter, …) would still "mount" and
-    // produce a VFS that fails every operation. Racing against connection
-    // close turns that into a mount error carrying the stderr transcript; a
-    // beat for the stderr reader lets the actual diagnostic land in it first.
+    // The sub-agent describes the filesystem it serves; this side only
+    // names the mount. Asking is also the startup probe: the bootstrap
+    // transports handshake before RPC, but the direct-exec ones don't —
+    // without it, an agent that dies on exec (wrong arch, missing
+    // interpreter, …) would still "mount" and produce a VFS that fails
+    // every operation. Racing against connection close turns that into a
+    // mount error carrying the stderr transcript; a beat for the stderr
+    // reader lets the actual diagnostic land in it first.
     log.log("Verifying agent connection...".to_string());
-    let served: Vec<u8> = tokio::select! {
-        r = communicator.invoke(crate::api::API_VFS_MOUNT_META, &()) => {
+    let served: EncodedDescriptor = tokio::select! {
+        r = communicator.invoke(crate::api::API_VFS_DESCRIPTOR, &()) => {
             r.map_err(|e| Error::custom(format!("agent startup probe failed: {}", e)))?
         }
         _ = communicator.closed() => {
@@ -302,7 +183,7 @@ async fn mount_inner(
 
     Ok(Arc::new(RemoteVfs::for_agent(
         communicator,
-        relabel_mount_meta(&served, kind, label),
+        NativeFsDescriptor::of_agent(&served, kind, label),
         guard,
     )))
 }

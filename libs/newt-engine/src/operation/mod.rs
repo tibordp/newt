@@ -19,7 +19,7 @@ use newt_rpc::Communicator;
 /// `path` as panes on `vfs` show it (`C:\Users\…`, not the wire form), for
 /// messages the user reads.
 pub(super) fn shown(vfs: &dyn Vfs, path: &Path) -> String {
-    vfs.descriptor().format_path(path, &vfs.mount_meta())
+    vfs.descriptor().format_path(path)
 }
 
 mod archive;

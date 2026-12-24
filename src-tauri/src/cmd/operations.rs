@@ -134,11 +134,9 @@ async fn delete_selected_impl(
     // files, possibly on another VFS) — every target must be trashable.
     let trashable = to_trash && {
         let vfs_info = ctx.vfs_info()?;
-        pane.get_effective_selection_dereferenced().iter().all(|p| {
-            vfs_info
-                .descriptor(p.vfs_id)
-                .is_some_and(|(d, _)| d.can_trash())
-        })
+        pane.get_effective_selection_dereferenced()
+            .iter()
+            .all(|p| vfs_info.descriptor(p.vfs_id).is_some_and(|d| d.can_trash()))
     };
 
     let mode = if to_trash && !trashable {

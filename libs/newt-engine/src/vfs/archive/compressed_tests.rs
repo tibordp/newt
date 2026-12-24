@@ -7,7 +7,7 @@ use std::sync::Arc;
 use tokio::io::AsyncReadExt;
 
 use crate::test_support::{MockVfs, MockVfsConfig};
-use crate::vfs::{CompressedFileVfs, Vfs};
+use crate::vfs::{CompressedFileVfs, OriginDisplay, Vfs};
 use newt_common::ErrorKind;
 use newt_common::path::PathBuf;
 use newt_common::path::{VfsId, VfsPath};
@@ -31,11 +31,12 @@ fn mount(bytes: &[u8], path: &str) -> Arc<CompressedFileVfs> {
     let reporter: Arc<dyn crate::vfs::ProgressReporter> = Arc::new(
         crate::vfs::ScopedReporter::new(Arc::new(crate::vfs::NoopProgressSink), VfsId(1)),
     );
+    let origin_display = OriginDisplay::new(upstream.descriptor(), &vp(path));
     Arc::new(CompressedFileVfs::new(
         upstream,
         PathBuf::from_wire_str(path),
         VfsPath::root(VfsId(1)),
-        Vec::new(),
+        origin_display,
         path.to_string(),
         reporter,
     ))
@@ -131,11 +132,12 @@ async fn positioned_handles_and_nested_mounts_read_through_ranges() {
     let reporter: Arc<dyn crate::vfs::ProgressReporter> = Arc::new(
         crate::vfs::ScopedReporter::new(Arc::new(crate::vfs::NoopProgressSink), VfsId(2)),
     );
+    let origin_display = OriginDisplay::new(vfs.descriptor(), &vp("/simple.tar"));
     let inner = crate::vfs::TarArchiveVfs::new(
         vfs,
         vp("/simple.tar"),
         VfsPath::root(VfsId(2)),
-        Vec::new(),
+        origin_display,
         reporter,
     );
     let mut reader = inner.open_read_async(&vp("/hello.txt")).await.unwrap();

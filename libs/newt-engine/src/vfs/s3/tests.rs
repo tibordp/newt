@@ -7,17 +7,26 @@ use super::S3VfsDescriptor;
 // S3VfsDescriptor — try_parse_display_path
 // ---------------------------------------------------------------------------
 
+fn unscoped() -> S3VfsDescriptor {
+    S3VfsDescriptor { bucket: None }
+}
+
+fn scoped(bucket: &str) -> S3VfsDescriptor {
+    S3VfsDescriptor {
+        bucket: Some(bucket.to_string()),
+    }
+}
+
 fn pb(s: &str) -> PathBuf {
     PathBuf::from_wire_str(s)
 }
 
 #[test]
 fn s3_unscoped_matches_any_s3_path() {
-    let desc = S3VfsDescriptor;
-    let meta = b""; // empty = unscoped
+    let desc = unscoped();
 
     let m = desc
-        .try_parse_display_path("s3://my-bucket/some/key", meta)
+        .try_parse_display_path("s3://my-bucket/some/key")
         .unwrap();
     assert_eq!(m.path, pb("/my-bucket/some/key"));
     assert_eq!(m.priority, DisplayPathPriority::Generic);
@@ -25,19 +34,18 @@ fn s3_unscoped_matches_any_s3_path() {
 
 #[test]
 fn s3_unscoped_root() {
-    let desc = S3VfsDescriptor;
-    let m = desc.try_parse_display_path("s3://", b"").unwrap();
+    let desc = unscoped();
+    let m = desc.try_parse_display_path("s3://").unwrap();
     assert!(m.path.is_root());
     assert_eq!(m.priority, DisplayPathPriority::Generic);
 }
 
 #[test]
 fn s3_scoped_exact_match() {
-    let desc = S3VfsDescriptor;
-    let meta = b"my-bucket";
+    let desc = scoped("my-bucket");
 
     let m = desc
-        .try_parse_display_path("s3://my-bucket/some/key", meta)
+        .try_parse_display_path("s3://my-bucket/some/key")
         .unwrap();
     assert_eq!(m.path, pb("/some/key"));
     assert_eq!(m.priority, DisplayPathPriority::Exact);
@@ -45,40 +53,32 @@ fn s3_scoped_exact_match() {
 
 #[test]
 fn s3_scoped_bucket_root_with_slash() {
-    let desc = S3VfsDescriptor;
-    let m = desc
-        .try_parse_display_path("s3://my-bucket/", b"my-bucket")
-        .unwrap();
+    let desc = scoped("my-bucket");
+    let m = desc.try_parse_display_path("s3://my-bucket/").unwrap();
     assert!(m.path.is_root());
 }
 
 #[test]
 fn s3_scoped_bucket_root_without_slash() {
-    let desc = S3VfsDescriptor;
-    let m = desc
-        .try_parse_display_path("s3://my-bucket", b"my-bucket")
-        .unwrap();
+    let desc = scoped("my-bucket");
+    let m = desc.try_parse_display_path("s3://my-bucket").unwrap();
     assert!(m.path.is_root());
 }
 
 #[test]
 fn s3_scoped_does_not_match_different_bucket() {
-    let desc = S3VfsDescriptor;
-    let meta = b"my-bucket";
+    let desc = scoped("my-bucket");
 
     // "other-bucket" should not match a mount for "my-bucket"
-    let result = desc.try_parse_display_path("s3://other-bucket/key", meta);
+    let result = desc.try_parse_display_path("s3://other-bucket/key");
     assert!(result.is_none());
 }
 
 #[test]
 fn s3_non_s3_url_returns_none() {
-    let desc = S3VfsDescriptor;
-    assert!(desc.try_parse_display_path("/home/user", b"").is_none());
-    assert!(
-        desc.try_parse_display_path("sftp://host/path", b"")
-            .is_none()
-    );
+    let desc = unscoped();
+    assert!(desc.try_parse_display_path("/home/user").is_none());
+    assert!(desc.try_parse_display_path("sftp://host/path").is_none());
 }
 
 // ---------------------------------------------------------------------------
@@ -87,32 +87,29 @@ fn s3_non_s3_url_returns_none() {
 
 #[test]
 fn s3_format_path_scoped_root() {
-    let desc = S3VfsDescriptor;
-    assert_eq!(
-        desc.format_path(&PathBuf::root(), b"my-bucket"),
-        "s3://my-bucket/"
-    );
+    let desc = scoped("my-bucket");
+    assert_eq!(desc.format_path(&PathBuf::root()), "s3://my-bucket/");
 }
 
 #[test]
 fn s3_format_path_scoped_key() {
-    let desc = S3VfsDescriptor;
+    let desc = scoped("my-bucket");
     assert_eq!(
-        desc.format_path(&pb("/some/key"), b"my-bucket"),
+        desc.format_path(&pb("/some/key")),
         "s3://my-bucket/some/key"
     );
 }
 
 #[test]
 fn s3_format_path_unscoped_root() {
-    let desc = S3VfsDescriptor;
-    assert_eq!(desc.format_path(&PathBuf::root(), b""), "s3://");
+    let desc = unscoped();
+    assert_eq!(desc.format_path(&PathBuf::root()), "s3://");
 }
 
 #[test]
 fn s3_format_path_unscoped_bucket() {
-    let desc = S3VfsDescriptor;
-    assert_eq!(desc.format_path(&pb("/bucket/key"), b""), "s3://bucket/key");
+    let desc = unscoped();
+    assert_eq!(desc.format_path(&pb("/bucket/key")), "s3://bucket/key");
 }
 
 // ---------------------------------------------------------------------------
@@ -121,8 +118,8 @@ fn s3_format_path_unscoped_bucket() {
 
 #[test]
 fn s3_breadcrumbs_scoped_root() {
-    let desc = S3VfsDescriptor;
-    let crumbs = desc.breadcrumbs(&PathBuf::root(), b"my-bucket");
+    let desc = scoped("my-bucket");
+    let crumbs = desc.breadcrumbs(&PathBuf::root());
     assert_eq!(crumbs.len(), 1);
     assert_eq!(crumbs[0].label, "s3://my-bucket/");
     assert_eq!(crumbs[0].nav_path, "/");
@@ -130,8 +127,8 @@ fn s3_breadcrumbs_scoped_root() {
 
 #[test]
 fn s3_breadcrumbs_scoped_nested() {
-    let desc = S3VfsDescriptor;
-    let crumbs = desc.breadcrumbs(&pb("/a/b/c"), b"my-bucket");
+    let desc = scoped("my-bucket");
+    let crumbs = desc.breadcrumbs(&pb("/a/b/c"));
     assert_eq!(crumbs.len(), 4); // root + a/ + b/ + c
     assert_eq!(crumbs[0].label, "s3://my-bucket/");
     assert_eq!(crumbs[1].label, "a/");
@@ -144,8 +141,8 @@ fn s3_breadcrumbs_scoped_nested() {
 
 #[test]
 fn s3_breadcrumbs_unscoped_root() {
-    let desc = S3VfsDescriptor;
-    let crumbs = desc.breadcrumbs(&PathBuf::root(), b"");
+    let desc = unscoped();
+    let crumbs = desc.breadcrumbs(&PathBuf::root());
     assert_eq!(crumbs.len(), 1);
     assert_eq!(crumbs[0].label, "s3://");
 }

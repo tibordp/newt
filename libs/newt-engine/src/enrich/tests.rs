@@ -546,6 +546,13 @@ async fn du_enricher_end_to_end() {
     }
 }
 
+fn search_descriptor() -> crate::vfs::SearchVfsDescriptor {
+    crate::vfs::SearchVfsDescriptor {
+        root_display: "/".to_string(),
+        params: Default::default(),
+    }
+}
+
 #[test]
 fn du_descriptor_registered() {
     let descriptor = all_enricher_descriptors()
@@ -553,8 +560,8 @@ fn du_descriptor_registered() {
         .expect("du enricher descriptor not registered");
     assert!(!descriptor.automatic());
     // du walks through the Vfs trait, so it applies everywhere.
-    assert!(descriptor.applies_to_vfs(&crate::vfs::LOCAL_VFS_DESCRIPTOR));
-    assert!(descriptor.applies_to_vfs(&crate::vfs::SEARCH_VFS_DESCRIPTOR));
+    assert!(descriptor.applies_to_vfs(&crate::vfs::NativeFsDescriptor::this_machine()));
+    assert!(descriptor.applies_to_vfs(&search_descriptor()));
 }
 
 #[test]
@@ -566,6 +573,6 @@ fn git_descriptor_registered() {
         .find(|d| d.id() == "git")
         .expect("git enricher descriptor not registered");
     assert!(descriptor.automatic());
-    assert!(descriptor.applies_to_vfs(&crate::vfs::LOCAL_VFS_DESCRIPTOR));
-    assert!(!descriptor.applies_to_vfs(&crate::vfs::SEARCH_VFS_DESCRIPTOR));
+    assert!(descriptor.applies_to_vfs(&crate::vfs::NativeFsDescriptor::this_machine()));
+    assert!(!descriptor.applies_to_vfs(&search_descriptor()));
 }

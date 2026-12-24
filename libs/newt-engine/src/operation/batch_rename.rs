@@ -92,7 +92,7 @@ impl<'a> FolderRun<'a> {
         let dir = context.registry.dereference(&folder.dir).await;
         let (vfs, _) = context.registry.resolve(&dir)?;
         let exact_names = vfs.descriptor().exact_names();
-        let style = PathStyle::from_mount_meta(&vfs.mount_meta());
+        let style = vfs.descriptor().path_style();
         let mut run = FolderRun {
             reporter,
             context,

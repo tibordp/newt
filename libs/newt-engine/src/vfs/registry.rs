@@ -10,6 +10,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use log::{debug, info};
 use parking_lot::RwLock;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 
 use crate::filesystem::{Filesystem, ListFilesOptions};
@@ -18,24 +20,66 @@ use crate::vfs::properties::PropertySheet;
 use newt_common::Error;
 
 use super::{
-    File, FileChunk, FileList, FsStats, RevalidationOutcome, RootInfo, Vfs, VfsDescriptor,
-    VfsRandomReader,
+    File, FileChunk, FileList, FsStats, MountRequest, RevalidationOutcome, RootInfo, Vfs,
+    VfsDescriptor, VfsRandomReader,
 };
 use newt_common::path::VfsId;
 use newt_common::path::{PathBuf, VfsPath};
 
-// Auto-registration via inventory
-pub struct RegisteredDescriptor(pub &'static dyn VfsDescriptor);
-inventory::collect!(RegisteredDescriptor);
+/// A type of filesystem: what is known of it before anything is mounted, and
+/// how to read back the descriptor of one of its mounts.
+pub struct VfsType {
+    /// `VfsDescriptor::type_name` of its mounts.
+    pub name: &'static str,
+    pub display_name: &'static str,
+    /// The request that mounts it, for a type that needs nothing from the
+    /// user.
+    pub auto_mount_request: Option<fn() -> MountRequest>,
+    pub decode: fn(&[u8]) -> Arc<dyn VfsDescriptor>,
+}
+inventory::collect!(VfsType);
 
-pub fn lookup_descriptor(type_name: &str) -> Option<&'static dyn VfsDescriptor> {
-    inventory::iter::<RegisteredDescriptor>()
-        .find(|r| r.0.type_name() == type_name)
-        .map(|r| r.0)
+pub fn vfs_types() -> impl Iterator<Item = &'static VfsType> {
+    inventory::iter::<VfsType>()
 }
 
-pub fn all_descriptors() -> impl Iterator<Item = &'static dyn VfsDescriptor> {
-    inventory::iter::<RegisteredDescriptor>().map(|r| r.0)
+pub fn vfs_type(name: &str) -> Option<&'static VfsType> {
+    vfs_types().find(|t| t.name == name)
+}
+
+/// `VfsType::decode` for a type described by a `D`.
+pub(super) fn decode_descriptor<D: VfsDescriptor + DeserializeOwned + 'static>(
+    data: &[u8],
+) -> Arc<dyn VfsDescriptor> {
+    Arc::new(bincode::deserialize::<D>(data).expect("a descriptor decodes"))
+}
+
+/// A mount's descriptor on its way to the other side of a connection, or to
+/// the host's own bookkeeping.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EncodedDescriptor {
+    type_name: String,
+    data: Vec<u8>,
+}
+
+impl EncodedDescriptor {
+    pub fn new(descriptor: &dyn VfsDescriptor) -> Self {
+        Self {
+            type_name: descriptor.type_name().to_string(),
+            data: descriptor.encode(),
+        }
+    }
+
+    pub fn decode(&self) -> Arc<dyn VfsDescriptor> {
+        let vfs_type = vfs_type(&self.type_name).expect("a registered filesystem type");
+        (vfs_type.decode)(&self.data)
+    }
+
+    /// The descriptor itself, of a mount known to be a `type_name`.
+    pub(super) fn decode_as<D: DeserializeOwned>(&self, type_name: &str) -> D {
+        assert_eq!(self.type_name, type_name);
+        bincode::deserialize(&self.data).expect("a descriptor decodes")
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -400,9 +444,17 @@ impl Filesystem for VfsRegistryFs {
 mod tests {
     use std::sync::Arc;
 
-    use crate::vfs::s3::S3VfsDescriptor;
-    use crate::vfs::{VfsDescriptor, VfsRegistry};
-    use newt_common::path::{VfsId, VfsPath};
+    use crate::vfs::archive::{
+        CompressedFileVfsDescriptor, SevenZArchiveVfsDescriptor, ZipArchiveVfsDescriptor,
+    };
+    use crate::vfs::disc::DiscVfsDescriptor;
+    use crate::vfs::sftp::SftpVfsDescriptor;
+    use crate::vfs::{
+        EncodedDescriptor, NamedStreams, NativeFs, NativeFsDescriptor, OriginDisplay, PathStyle,
+        Reach, S3VfsDescriptor, SearchVfsDescriptor, TarArchiveVfsDescriptor, VfsDescriptor,
+        VfsRegistry, vfs_types,
+    };
+    use newt_common::path::{PathBuf, VfsId, VfsPath};
 
     use newt_common::path::Path;
 
@@ -411,8 +463,9 @@ mod tests {
 
     #[async_trait::async_trait]
     impl crate::vfs::Vfs for DummyVfs {
-        fn descriptor(&self) -> &'static dyn VfsDescriptor {
-            &S3VfsDescriptor // reuse; descriptor type doesn't matter for registry tests
+        fn descriptor(&self) -> &dyn VfsDescriptor {
+            // reuse; descriptor type doesn't matter for registry tests
+            &S3VfsDescriptor { bucket: None }
         }
         async fn list_files(
             &self,
@@ -430,6 +483,58 @@ mod tests {
         ) -> Result<Option<crate::vfs::FsStats>, newt_common::Error> {
             Ok(None)
         }
+    }
+
+    /// Every type is registered under the name its descriptor gives, and
+    /// reads back what it wrote.
+    #[test]
+    fn descriptors_survive_the_trip() {
+        let native = NativeFsDescriptor {
+            fs: NativeFs {
+                style: PathStyle::Windows,
+                streams: NamedStreams::Ntfs,
+                sets_created: true,
+            },
+            reach: Reach::Local,
+        };
+        let origin = || OriginDisplay::new(&native, &PathBuf::from_wire_str("/?/C:/a.zip"));
+        let descriptors: Vec<Box<dyn VfsDescriptor>> = vec![
+            Box::new(native.clone()),
+            Box::new(NativeFsDescriptor {
+                reach: Reach::Remote,
+                ..native.clone()
+            }),
+            Box::new(NativeFsDescriptor {
+                reach: Reach::Agent {
+                    kind: "Docker".into(),
+                    label: "web".into(),
+                },
+                ..native.clone()
+            }),
+            Box::new(S3VfsDescriptor {
+                bucket: Some("b".into()),
+            }),
+            Box::new(SftpVfsDescriptor { host: "h".into() }),
+            Box::new(SearchVfsDescriptor {
+                root_display: "/src".into(),
+                params: Default::default(),
+            }),
+            Box::new(ZipArchiveVfsDescriptor { origin: origin() }),
+            Box::new(TarArchiveVfsDescriptor { origin: origin() }),
+            Box::new(SevenZArchiveVfsDescriptor { origin: origin() }),
+            Box::new(CompressedFileVfsDescriptor { origin: origin() }),
+            Box::new(DiscVfsDescriptor { origin: origin() }),
+        ];
+        for descriptor in &descriptors {
+            let decoded = EncodedDescriptor::new(descriptor.as_ref()).decode();
+            assert_eq!(format!("{decoded:?}"), format!("{descriptor:?}"));
+            assert_eq!(decoded.type_name(), descriptor.type_name());
+        }
+        let mut described: Vec<_> = descriptors.iter().map(|d| d.type_name()).collect();
+        let mut registered: Vec<_> = vfs_types().map(|t| t.name).collect();
+        described.sort();
+        registered.sort();
+        assert_eq!(described, registered);
     }
 
     #[test]

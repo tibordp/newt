@@ -21,15 +21,13 @@ use tokio::sync::{Notify, mpsc};
 use crate::vfs::{File, FileChunk, FsStats};
 use newt_common::Error;
 use newt_common::path::{Path, PathBuf};
+use serde::{Deserialize, Serialize};
 
 use super::super::open_read_at;
-use super::super::origin::{
-    origin_breadcrumbs, origin_format_path, origin_mount_label, origin_try_parse_display_path,
-};
+use super::super::origin::OriginDisplay;
 use super::super::pipelined_read::PipelinedReader;
-use super::super::{
-    Breadcrumb, DisplayPathMatch, RegisteredDescriptor, Vfs, VfsDescriptor, VfsFileList,
-};
+use super::super::registry::decode_descriptor;
+use super::super::{Breadcrumb, DisplayPathMatch, Vfs, VfsDescriptor, VfsFileList, VfsType};
 use super::detect_compression;
 use super::stream::{
     GuardedRead, MAX_READERS, PACKED_SLICE, ReaderPool, StreamDriver, drive_reader, index_strategy,
@@ -45,18 +43,17 @@ const PROGRESS_INTERVAL: std::time::Duration = std::time::Duration::from_secs(1)
 // CompressedFileVfsDescriptor
 // ---------------------------------------------------------------------------
 
-#[derive(Debug)]
-pub struct CompressedFileVfsDescriptor;
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CompressedFileVfsDescriptor {
+    pub origin: OriginDisplay,
+}
 
 impl VfsDescriptor for CompressedFileVfsDescriptor {
     fn type_name(&self) -> &'static str {
         "compressed_file"
     }
-    fn display_name(&self) -> &'static str {
+    fn display_name(&self) -> &str {
         "Compressed file"
-    }
-    fn auto_mount_request(&self) -> Option<super::super::MountRequest> {
-        None
     }
     fn origin_kind(&self) -> super::super::OriginKind {
         super::super::OriginKind::Entry
@@ -122,22 +119,26 @@ impl VfsDescriptor for CompressedFileVfsDescriptor {
         false
     }
 
-    fn format_path(&self, path: &Path, mount_meta: &[u8]) -> String {
-        origin_format_path(path, mount_meta)
+    fn format_path(&self, path: &Path) -> String {
+        self.origin.format_path(path)
     }
-    fn breadcrumbs(&self, path: &Path, mount_meta: &[u8]) -> Vec<Breadcrumb> {
-        origin_breadcrumbs(path, mount_meta)
+    fn breadcrumbs(&self, path: &Path) -> Vec<Breadcrumb> {
+        self.origin.breadcrumbs(path)
     }
-    fn try_parse_display_path(&self, input: &str, mount_meta: &[u8]) -> Option<DisplayPathMatch> {
-        origin_try_parse_display_path(input, mount_meta)
+    fn try_parse_display_path(&self, input: &str) -> Option<DisplayPathMatch> {
+        self.origin.try_parse_display_path(input)
     }
-    fn mount_label(&self, mount_meta: &[u8]) -> Option<String> {
-        origin_mount_label(mount_meta)
+    fn mount_label(&self) -> Option<String> {
+        Some(self.origin.path.clone())
     }
 }
 
-static COMPRESSED_FILE_VFS_DESCRIPTOR: CompressedFileVfsDescriptor = CompressedFileVfsDescriptor;
-inventory::submit!(RegisteredDescriptor(&COMPRESSED_FILE_VFS_DESCRIPTOR));
+inventory::submit!(VfsType {
+    name: "compressed_file",
+    display_name: "Compressed file",
+    auto_mount_request: None,
+    decode: decode_descriptor::<CompressedFileVfsDescriptor>,
+});
 
 /// The entry name for a compressed file: the name without its suffix, or
 /// the whole name when nothing would be left.
@@ -175,7 +176,7 @@ pub struct CompressedFileVfs {
     upstream: Arc<dyn Vfs>,
     archive_path: PathBuf,
     origin: VfsPath,
-    mount_meta: Vec<u8>,
+    descriptor: CompressedFileVfsDescriptor,
     display_path: String,
     name: String,
     state: Arc<IndexState>,
@@ -191,7 +192,7 @@ impl CompressedFileVfs {
         upstream: Arc<dyn Vfs>,
         archive_path: PathBuf,
         origin: VfsPath,
-        mount_meta: Vec<u8>,
+        origin_display: OriginDisplay,
         display_path: String,
         reporter: Arc<dyn super::super::ProgressReporter>,
     ) -> Self {
@@ -201,7 +202,9 @@ impl CompressedFileVfs {
             upstream,
             archive_path,
             origin,
-            mount_meta,
+            descriptor: CompressedFileVfsDescriptor {
+                origin: origin_display,
+            },
             display_path,
             name,
             state: Arc::new(IndexState {
@@ -407,16 +410,12 @@ fn single_entry_tree(name: &str, size: Option<u64>) -> DirectoryTree {
 
 #[async_trait::async_trait]
 impl Vfs for CompressedFileVfs {
-    fn descriptor(&self) -> &'static dyn VfsDescriptor {
-        &COMPRESSED_FILE_VFS_DESCRIPTOR
+    fn descriptor(&self) -> &dyn VfsDescriptor {
+        &self.descriptor
     }
 
     fn origin(&self) -> Option<&VfsPath> {
         Some(&self.origin)
-    }
-
-    fn mount_meta(&self) -> Vec<u8> {
-        self.mount_meta.clone()
     }
 
     fn unmounted(&self) {

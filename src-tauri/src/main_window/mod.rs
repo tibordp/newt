@@ -19,7 +19,7 @@ use newt_engine::shell::ShellService;
 use newt_engine::terminal::TerminalClient;
 use newt_engine::terminal::TerminalHandle;
 use newt_engine::vfs::UserGroup;
-use newt_engine::vfs::{MountedVfsInfo, all_descriptors, lookup_descriptor};
+use newt_engine::vfs::{EncodedDescriptor, vfs_types};
 use parking_lot::{Mutex, RwLock};
 use serde::ser::SerializeMap;
 use serde::ser::SerializeSeq;
@@ -1944,7 +1944,7 @@ impl MainWindowContext {
             let path = pane.path();
             let refreshes = vfs_info
                 .descriptor(path.vfs_id)
-                .is_some_and(|(descriptor, _)| descriptor.auto_refresh());
+                .is_some_and(|descriptor| descriptor.auto_refresh());
             if refreshes && dirs.contains(&path) {
                 refreshed |= pane.refresh(None, true).await.is_ok();
             }
@@ -2087,13 +2087,13 @@ impl MainWindowContext {
                 }
                 mounted_types.insert(info.descriptor.type_name());
                 let display_name = s.vfs_info.display_name(*vfs_id).unwrap_or_default();
-                if info.descriptor.has_unified_root(&info.mount_meta) {
+                if info.descriptor.has_unified_root() {
                     targets.push(VfsTarget {
                         kind: VfsTargetKind::Mounted,
                         vfs_id: Some(*vfs_id),
                         type_name: info.descriptor.type_name().to_string(),
                         display_name,
-                        label: info.descriptor.mount_label(&info.mount_meta),
+                        label: info.descriptor.mount_label(),
                         detail: None,
                         mount_dialog: None,
                         path: None,
@@ -2109,7 +2109,7 @@ impl MainWindowContext {
                             vfs_id: Some(*vfs_id),
                             type_name: info.descriptor.type_name().to_string(),
                             display_name: display_name.clone(),
-                            label: Some(info.descriptor.format_path(&root.path, &info.mount_meta)),
+                            label: Some(info.descriptor.format_path(&root.path)),
                             detail: root.volume.as_ref().and_then(|v| v.target.clone()),
                             mount_dialog: None,
                             path: Some(root.path),
@@ -2121,17 +2121,17 @@ impl MainWindowContext {
             }
         })?;
 
-        for desc in all_descriptors() {
-            if mounted_types.contains(desc.type_name()) || desc.is_ephemeral() {
+        for vfs_type in vfs_types() {
+            if mounted_types.contains(vfs_type.name) {
                 continue;
             }
-            let mount_dialog = mount_dialog_for(desc.type_name()).map(|s| s.to_string());
-            if desc.auto_mount_request().is_some() || mount_dialog.is_some() {
+            let mount_dialog = mount_dialog_for(vfs_type.name).map(|s| s.to_string());
+            if vfs_type.auto_mount_request.is_some() || mount_dialog.is_some() {
                 targets.push(VfsTarget {
                     kind: VfsTargetKind::Connect,
                     vfs_id: None,
-                    type_name: desc.type_name().to_string(),
-                    display_name: desc.display_name().to_string(),
+                    type_name: vfs_type.name.to_string(),
+                    display_name: vfs_type.display_name.to_string(),
                     label: None,
                     detail: None,
                     mount_dialog,
@@ -2195,8 +2195,7 @@ impl MainWindowContext {
                     {
                         Some(newt_engine::vfs::MountResponse {
                             vfs_id: info.vfs_id,
-                            type_name: info.descriptor.type_name().into(),
-                            mount_meta: info.mount_meta.clone(),
+                            descriptor: EncodedDescriptor::new(info.descriptor.as_ref()),
                             origin: info.origin.clone(),
                         })
                     } else {
@@ -2210,18 +2209,10 @@ impl MainWindowContext {
 
         let vfs_manager = self.with_session(|s| s.vfs_manager.clone())?;
         let response = vfs_manager.mount(request).await?;
-        let descriptor = lookup_descriptor(&response.type_name)
-            .ok_or_else(|| Error::Custom(format!("unknown VFS type: {}", response.type_name)))?;
         self.with_session(|s| {
-            s.mounted_vfs.write().insert(
-                response.vfs_id,
-                MountedVfsInfo {
-                    vfs_id: response.vfs_id,
-                    descriptor,
-                    mount_meta: response.mount_meta.clone(),
-                    origin: response.origin.clone(),
-                },
-            );
+            s.mounted_vfs
+                .write()
+                .insert(response.vfs_id, response.clone().into());
         })?;
         self.refresh_mount_summary();
         Ok(response)
@@ -2250,7 +2241,7 @@ impl MainWindowContext {
                 s.mounted_vfs
                     .read()
                     .values()
-                    .any(|i| !i.descriptor.has_unified_root(&i.mount_meta))
+                    .any(|i| !i.descriptor.has_unified_root())
             })
             .unwrap_or(false);
         self.inner
@@ -2268,7 +2259,7 @@ impl MainWindowContext {
             s.mounted_vfs
                 .read()
                 .get(&vfs_id)
-                .is_some_and(|info| !info.descriptor.has_unified_root(&info.mount_meta))
+                .is_some_and(|info| !info.descriptor.has_unified_root())
         })
         .unwrap_or(false)
     }
@@ -2301,7 +2292,7 @@ impl MainWindowContext {
                     .read()
                     .values()
                     .filter(|i| !i.descriptor.is_ephemeral())
-                    .filter(|i| !i.descriptor.has_unified_root(&i.mount_meta))
+                    .filter(|i| !i.descriptor.has_unified_root())
                     .map(|i| i.vfs_id)
                     .collect()
             })
@@ -2333,9 +2324,7 @@ impl MainWindowContext {
                 .read()
                 .iter()
                 .filter_map(|(vfs_id, info)| {
-                    let m = info
-                        .descriptor
-                        .try_parse_display_path(input, &info.mount_meta)?;
+                    let m = info.descriptor.try_parse_display_path(input)?;
                     Some((m.priority, VfsPath::new(*vfs_id, m.path)))
                 })
                 .collect();
@@ -2348,10 +2337,10 @@ impl MainWindowContext {
 
     pub fn format_vfs_path(&self, vfs_path: &VfsPath) -> String {
         self.with_session(|s| {
-            s.mounted_vfs.read().get(&vfs_path.vfs_id).map(|info| {
-                info.descriptor
-                    .format_path(&vfs_path.path, &info.mount_meta)
-            })
+            s.mounted_vfs
+                .read()
+                .get(&vfs_path.vfs_id)
+                .map(|info| info.descriptor.format_path(&vfs_path.path))
         })
         .ok()
         .flatten()

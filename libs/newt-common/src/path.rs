@@ -391,9 +391,9 @@ impl PathBuf {
     /// sound for canonicalized paths) and the non-filesystem `\\?\`/`\\.\`
     /// namespaces beyond verbatim drive/UNC forms.
     ///
-    /// Windows-hosted by construction: the caller gates on a Windows-styled
-    /// `mount_meta`, which for a client-local mount implies this process
-    /// *is* the Windows side — so `std::path` parses the syntax natively.
+    /// Windows-hosted by construction: the caller gates on the filesystem
+    /// being Windows-styled, which for a client-local mount implies this
+    /// process *is* the Windows side — so `std::path` parses the syntax natively.
     /// Compiled to `None` elsewhere rather than let `std::path` misread the
     /// input as a single relative component.
     #[cfg(windows)]

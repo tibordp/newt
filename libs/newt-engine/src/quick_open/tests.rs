@@ -333,7 +333,7 @@ async fn search_hits_are_told_apart_by_key_and_not_walked_into() {
             name_pattern: Some("api".into()),
             ..Default::default()
         },
-        Vec::new(),
+        "/root".to_string(),
         Arc::new(crate::vfs::ScopedReporter::new(
             Arc::new(crate::vfs::NoopProgressSink),
             VfsId(1),

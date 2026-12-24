@@ -20,15 +20,14 @@ use crate::vfs::FileChunk;
 use crate::vfs::{File, FsStats, Mode, Symlink, UserGroup};
 use newt_common::Error;
 use newt_common::path::{Path, PathBuf};
+use serde::{Deserialize, Serialize};
 
 use super::pipelined_read::{ChunkDriver, DriveStep, PipelinedReader};
 
 use super::open_read_at;
-use super::origin::{
-    build_origin_meta, origin_breadcrumbs, origin_format_path, origin_mount_label,
-    origin_try_parse_display_path,
-};
-use super::{Breadcrumb, DisplayPathMatch, RegisteredDescriptor, Vfs, VfsDescriptor};
+use super::origin::OriginDisplay;
+use super::registry::decode_descriptor;
+use super::{Breadcrumb, DisplayPathMatch, Vfs, VfsDescriptor, VfsType};
 use newt_common::path::VfsPath;
 
 /// Whether a file's first [`DISC_SNIFF_LEN`] bytes hold an ISO 9660 or
@@ -55,12 +54,15 @@ pub async fn mount(
 ) -> Result<Arc<dyn Vfs>, Error> {
     log::info!("mounting disc image VFS for origin={}", origin);
     let (upstream_vfs, image_path) = ctx.registry.resolve(&origin)?;
-    let (mount_meta, display_path) = build_origin_meta(upstream_vfs.as_ref(), &origin);
+    let origin_display = OriginDisplay::new(upstream_vfs.descriptor(), &image_path);
+    let display_path = origin_display.path.clone();
     Ok(Arc::new(DiscVfs {
         upstream: upstream_vfs,
         image_path,
         origin,
-        mount_meta,
+        descriptor: DiscVfsDescriptor {
+            origin: origin_display,
+        },
         display_path,
         reporter: ctx.progress_reporter.clone(),
         state: OnceCell::new(),
@@ -75,26 +77,25 @@ fn disc_err(e: DiscError) -> Error {
 // DiscVfsDescriptor
 // ---------------------------------------------------------------------------
 
-#[derive(Debug)]
-pub struct DiscVfsDescriptor;
+#[derive(Debug, Serialize, Deserialize)]
+pub struct DiscVfsDescriptor {
+    pub origin: OriginDisplay,
+}
 
 impl VfsDescriptor for DiscVfsDescriptor {
     fn type_name(&self) -> &'static str {
         "disc"
     }
-    fn display_name(&self) -> &'static str {
+    fn display_name(&self) -> &str {
         "Disc image"
     }
-    fn metadata_traits(&self, _mount_meta: &[u8]) -> super::MetadataTraits {
+    fn metadata_traits(&self) -> super::MetadataTraits {
         // Rock Ridge / UDF record POSIX ownership; plain ISO 9660 images
         // just yield empty cells for these, same as before.
         super::MetadataTraits {
             unix_owner: true,
             windows_attributes: false,
         }
-    }
-    fn auto_mount_request(&self) -> Option<super::MountRequest> {
-        None
     }
     fn origin_kind(&self) -> super::OriginKind {
         super::OriginKind::Entry
@@ -157,22 +158,26 @@ impl VfsDescriptor for DiscVfsDescriptor {
         false
     }
 
-    fn format_path(&self, path: &Path, mount_meta: &[u8]) -> String {
-        origin_format_path(path, mount_meta)
+    fn format_path(&self, path: &Path) -> String {
+        self.origin.format_path(path)
     }
-    fn breadcrumbs(&self, path: &Path, mount_meta: &[u8]) -> Vec<Breadcrumb> {
-        origin_breadcrumbs(path, mount_meta)
+    fn breadcrumbs(&self, path: &Path) -> Vec<Breadcrumb> {
+        self.origin.breadcrumbs(path)
     }
-    fn try_parse_display_path(&self, input: &str, mount_meta: &[u8]) -> Option<DisplayPathMatch> {
-        origin_try_parse_display_path(input, mount_meta)
+    fn try_parse_display_path(&self, input: &str) -> Option<DisplayPathMatch> {
+        self.origin.try_parse_display_path(input)
     }
-    fn mount_label(&self, mount_meta: &[u8]) -> Option<String> {
-        origin_mount_label(mount_meta)
+    fn mount_label(&self) -> Option<String> {
+        Some(self.origin.path.clone())
     }
 }
 
-static DISC_VFS_DESCRIPTOR: DiscVfsDescriptor = DiscVfsDescriptor;
-inventory::submit!(RegisteredDescriptor(&DISC_VFS_DESCRIPTOR));
+inventory::submit!(VfsType {
+    name: "disc",
+    display_name: "Disc image",
+    auto_mount_request: None,
+    decode: decode_descriptor::<DiscVfsDescriptor>,
+});
 
 // ---------------------------------------------------------------------------
 // Block cache
@@ -281,7 +286,7 @@ pub struct DiscVfs {
     upstream: Arc<dyn Vfs>,
     image_path: PathBuf,
     origin: VfsPath,
-    mount_meta: Vec<u8>,
+    descriptor: DiscVfsDescriptor,
     display_path: String,
     reporter: Arc<dyn super::ProgressReporter>,
     state: OnceCell<DiscState>,
@@ -607,16 +612,12 @@ impl DiscVfs {
 
 #[async_trait::async_trait]
 impl Vfs for DiscVfs {
-    fn descriptor(&self) -> &'static dyn VfsDescriptor {
-        &DISC_VFS_DESCRIPTOR
+    fn descriptor(&self) -> &dyn VfsDescriptor {
+        &self.descriptor
     }
 
     fn origin(&self) -> Option<&VfsPath> {
         Some(&self.origin)
-    }
-
-    fn mount_meta(&self) -> Vec<u8> {
-        self.mount_meta.clone()
     }
 
     async fn list_files(

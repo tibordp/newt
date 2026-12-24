@@ -934,7 +934,7 @@ pub async fn render_markdown(
         let body = data.get(bom_len as usize..).unwrap_or_default();
         let mut nodes = markdown::render(&encoding::decode(body, &encoding));
         let root_of = |p: &newt_common::path::Path| match &descriptor {
-            Some((descriptor, meta)) => descriptor.root_of(p, meta),
+            Some(descriptor) => descriptor.root_of(p),
             None => newt_common::path::PathBuf::root(),
         };
         markdown::resolve_images(&mut nodes, &path.path, &root_of);
@@ -957,9 +957,9 @@ pub async fn open_in_viewer(
     // A link stays on the document's volume, as its images do: on Windows
     // one off it names a network share (see `markdown::resolve_images`).
     if let Some(document) = viewer.0.publisher.state().file_path()
-        && let Some((descriptor, meta)) = ctx.vfs_info()?.descriptor(path.vfs_id)
+        && let Some(descriptor) = ctx.vfs_info()?.descriptor(path.vfs_id)
         && (document.vfs_id != path.vfs_id
-            || descriptor.root_of(&document.path, &meta) != descriptor.root_of(&path.path, &meta))
+            || descriptor.root_of(&document.path) != descriptor.root_of(&path.path))
     {
         return Err(Error::Custom(format!(
             "{display_path} is on another volume than this document"
