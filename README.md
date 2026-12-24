@@ -72,7 +72,7 @@ npm run tauri build      # release build
 
 Remote, elevated and WSL sessions need agent binaries: `cargo xtask agents` builds them for every
 target the host can produce (Linux agents cross-compile from any host with `cargo-zigbuild` and
-zig 0.15). Other tasks: `cargo xtask gen-bindings` regenerates `src/lib/bindings.ts` after
+zig 0.15 or 0.17, not 0.16). Other tasks: `cargo xtask gen-bindings` regenerates `src/lib/bindings.ts` after
 changing a Tauri command or a type it carries, `cargo xtask notices` regenerates the third-party
 notices, and `npm run screenshots` re-renders the documentation screenshots.
 
