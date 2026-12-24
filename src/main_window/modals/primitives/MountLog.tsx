@@ -19,7 +19,7 @@ export function MountLogView({
   return (
     <div
       ref={boxRef}
-      className={styles.mountLog}
+      className={`${styles.mountLog} selectable`}
       role="log"
       aria-label="Connection log"
     >

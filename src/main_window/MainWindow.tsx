@@ -52,6 +52,7 @@ import { usePreferences } from "../lib/preferences";
 import { useRuntimeState } from "../lib/runtimeState";
 import CommandBar from "./CommandBar";
 import { useFocusWatchdog } from "./focusWatchdog";
+import { selectedTextAt } from "../lib/events";
 import { isKeyboardContextMenu } from "../lib/menus";
 import { registerCommandRunner, setWindowTitle } from "../lib/TitleBar";
 
@@ -333,6 +334,16 @@ function App() {
       }
 
       if (!match) return;
+
+      // An operation's progress dialog and the connection screen leave the
+      // bindings on; copying there is for the text selected in them.
+      const text =
+        match.command === "copy_to_clipboard" ? selectedTextAt(e) : "";
+      if (text) {
+        e.preventDefault();
+        void navigator.clipboard.writeText(text);
+        return;
+      }
 
       if (
         executeCommandById(match.command, remoteState, preferences) !== null

@@ -122,7 +122,8 @@ export default function CopyMove({
             htmlFor={nameId}
             hint={
               <>
-                in <b>{visibleName(display_destination)}</b>
+                in{" "}
+                <b className="selectable">{visibleName(display_destination)}</b>
               </>
             }
           >
@@ -139,7 +140,7 @@ export default function CopyMove({
             />
           </Field>
         ) : (
-          <p className={styles.prompt}>
+          <p className={`${styles.prompt} selectable`}>
             {title} <b>{visibleName(itemSummary)}</b> into{" "}
             <b>{visibleName(display_destination)}</b>
           </p>

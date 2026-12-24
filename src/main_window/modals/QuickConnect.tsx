@@ -261,7 +261,7 @@ export default function QuickConnect({
             <div className={styles.problemTitle}>
               Saved connections can't be shown: connections.toml has a problem
             </div>
-            <div className={styles.problemText}>{problem}</div>
+            <div className={`${styles.problemText} selectable`}>{problem}</div>
           </div>
         )}
         <Command.List label="Connections">

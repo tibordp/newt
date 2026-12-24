@@ -56,7 +56,7 @@ export function DialogHeader({
     <header className={styles.header}>
       <Dialog.Title className={styles.title}>{title}</Dialog.Title>
       {summary != null && (
-        <Dialog.Description className={styles.summary}>
+        <Dialog.Description className={`${styles.summary} selectable`}>
           {summary}
         </Dialog.Description>
       )}

@@ -153,7 +153,7 @@ export default function About({
                   A keyboard-centric dual-pane file manager
                 </div>
               </div>
-              <div className={styles.buildInfo}>
+              <div className={`${styles.buildInfo} selectable`}>
                 <div>{versionLine}</div>
                 <div>{target_triple}</div>
               </div>

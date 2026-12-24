@@ -126,7 +126,7 @@ export function PropertySheetSection({
   }
   if (state.status === "failed") {
     return (
-      <div className={styles.sheetStatus}>
+      <div className={`${styles.sheetStatus} selectable`}>
         Failed to load properties: {state.error}
       </div>
     );
@@ -196,7 +196,7 @@ function FieldEditor({
     if (!field.editable) {
       return (
         <FieldRow label={field.label}>
-          <span>{original ?? "(mixed)"}</span>
+          <span className="selectable">{original ?? "(mixed)"}</span>
         </FieldRow>
       );
     }
@@ -238,7 +238,7 @@ function FieldEditor({
     if (!field.editable) {
       return (
         <FieldRow label={field.label}>
-          <span>{original ?? "(mixed)"}</span>
+          <span className="selectable">{original ?? "(mixed)"}</span>
         </FieldRow>
       );
     }
@@ -286,7 +286,7 @@ function FieldEditor({
                     : styles.mapRow
                 }
               >
-                <span className={styles.mapKey}>{key}</span>
+                <span className={`${styles.mapKey} selectable`}>{key}</span>
                 <input
                   type="text"
                   aria-label={key}
@@ -508,7 +508,7 @@ function FieldEditor({
                 </button>
               </>
             ) : (
-              <span>
+              <span className="selectable">
                 {granteeLabel(grant.grantee)} — {grant.permission}
               </span>
             )}

@@ -357,7 +357,10 @@ export function KeybindingsEditor({
                         )}
 
                       {error && (
-                        <div className={styles.kbBannerError} role="alert">
+                        <div
+                          className={`${styles.kbBannerError} selectable`}
+                          role="alert"
+                        >
                           {error}
                         </div>
                       )}

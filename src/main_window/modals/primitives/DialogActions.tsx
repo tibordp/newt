@@ -104,7 +104,7 @@ export function DialogError({ error, id }: DialogErrorProps) {
   if (!error) return null;
   return (
     // pre-wrap (in the module): mount failures carry a multi-line log.
-    <div id={id} className={styles.error} role="alert">
+    <div id={id} className={`${styles.error} selectable`} role="alert">
       {error}
     </div>
   );

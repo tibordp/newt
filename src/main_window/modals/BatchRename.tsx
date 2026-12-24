@@ -225,7 +225,7 @@ function Status({ preview }: { preview: BatchRenamePreview }) {
   return (
     <div className={styles.status}>
       {preview.rule_error !== null ? (
-        <span className={styles.error} role="alert">
+        <span className={`${styles.error} selectable`} role="alert">
           {preview.rule_error}
         </span>
       ) : (

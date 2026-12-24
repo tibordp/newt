@@ -73,7 +73,7 @@ export default function UserCommandInput({
         <DialogHeader title={command_title} />
         <DialogBody>
           <Dialog.Description asChild>
-            <span>{confirms[0]}</span>
+            <span className="selectable">{confirms[0]}</span>
           </Dialog.Description>
         </DialogBody>
         <DialogFooter onCancel={cancel} cancelLabel="No">

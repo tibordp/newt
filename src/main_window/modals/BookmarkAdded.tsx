@@ -25,7 +25,9 @@ export default function BookmarkAdded({
         title={moved ? "Bookmark Moved to Top" : "Bookmark Added"}
         summary={name ?? undefined}
       />
-      <DialogBody>{display_path}</DialogBody>
+      <DialogBody>
+        <span className="selectable">{display_path}</span>
+      </DialogBody>
       <DialogFooter
         start={
           <button

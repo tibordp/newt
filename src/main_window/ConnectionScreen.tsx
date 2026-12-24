@@ -27,7 +27,7 @@ export default function ConnectionScreen({
 
   return (
     <div className={styles.screen}>
-      <pre className={styles.log} ref={logRef}>
+      <pre className={`${styles.log} selectable`} ref={logRef}>
         {log.join("\n")}
         {status.status === "connecting" && (
           <>
@@ -48,7 +48,7 @@ export default function ConnectionScreen({
         </div>
       ) : (
         <div className={`${styles.statusbar} ${styles.error}`} role="alert">
-          <span className={styles.message}>{status.error}</span>
+          <span className={`${styles.message} selectable`}>{status.error}</span>
           {/* The session is gone: reconnecting is the one thing left to
               do, so Enter does it. */}
           <button autoFocus onClick={() => safe(commands.reconnect())}>

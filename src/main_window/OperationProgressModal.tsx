@@ -129,9 +129,11 @@ function IssueResolution({
 
   return (
     <div className={styles.issueResolution}>
-      <span className={styles.issueMessage}>{visibleName(issue.message)}</span>
+      <span className={`${styles.issueMessage} selectable`}>
+        {visibleName(issue.message)}
+      </span>
       {issue.detail != null && (
-        <details className={styles.issueDetail}>
+        <details className={`${styles.issueDetail} selectable`}>
           <summary>Details</summary>
           {visibleName(issue.detail)}
         </details>
@@ -326,7 +328,9 @@ export function OperationProgressModal({
               title={
                 <span className={styles.titleRow}>
                   <span className={styles.kind}>{op.kind}</span>
-                  <span className={styles.description}>{op.description}</span>
+                  <span className={`${styles.description} selectable`}>
+                    {op.description}
+                  </span>
                 </span>
               }
             />
@@ -358,7 +362,7 @@ export function OperationProgressModal({
                         <TransferSpeedInfo op={op} />
                         {op.current_item && (
                           <span
-                            className={styles.currentItem}
+                            className={`${styles.currentItem} selectable`}
                             title={visibleName(op.current_item)}
                           >
                             {visibleName(op.current_item)}
@@ -374,7 +378,7 @@ export function OperationProgressModal({
                   )}
                   {op.status === "failed" && (
                     <div
-                      className={`${styles.status} ${styles.statusFailed}`}
+                      className={`${styles.status} ${styles.statusFailed} selectable`}
                       role="alert"
                     >
                       Failed{op.error ? `: ${op.error}` : ""}

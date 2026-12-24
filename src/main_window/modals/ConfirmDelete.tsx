@@ -34,7 +34,7 @@ export default function ConfirmDelete({
       <DialogHeader title="Delete" />
       <DialogBody className={styles.body}>
         <Dialog.Description asChild>
-          <span>{visibleName(message)}</span>
+          <span className="selectable">{visibleName(message)}</span>
         </Dialog.Description>
         {mode !== "trash" && (
           <FieldFold summary="More options">

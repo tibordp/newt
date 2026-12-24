@@ -22,7 +22,7 @@ export default function ConfirmUnmapDrive({
       <DialogHeader title="Unmap Network Drive" />
       <DialogBody>
         <Dialog.Description asChild>
-          <span>
+          <span className="selectable">
             Disconnect {drive}
             {target ? ` (${target})` : ""}?
           </span>

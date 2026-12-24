@@ -27,7 +27,7 @@ export default function ThirdPartyNoticesContent() {
           summary="Newt is distributed with these components, each under its own licence."
         />
         <pre
-          className={styles.notices}
+          className={`${styles.notices} selectable`}
           ref={ref}
           tabIndex={0}
           role="region"

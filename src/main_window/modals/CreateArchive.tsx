@@ -143,7 +143,7 @@ export default function CreateArchive({
           htmlFor={nameId}
           hint={
             <>
-              in <b>{display_destination}</b>
+              in <b className="selectable">{display_destination}</b>
             </>
           }
         >

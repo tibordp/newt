@@ -676,8 +676,8 @@ function CustomFormFields({
           ) : (
             <>
               Runs locally via <code>sh -c</code>. The bootstrap script is
-              exposed as <code>$NEWT_BOOTSTRAP</code>; splice it in however you
-              like.
+              exposed as <code className="selectable">$NEWT_BOOTSTRAP</code>;
+              splice it in however you like.
             </>
           )
         }

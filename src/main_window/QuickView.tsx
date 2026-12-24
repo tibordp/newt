@@ -437,7 +437,9 @@ function QuickView({ state, panesFocused, activePane }: Props) {
         (target instanceof HTMLInputElement ||
           target instanceof HTMLTextAreaElement) &&
         !rootRef.current?.contains(target);
-      if (outsideField || !copyPreviewSelection()) return;
+      const inDialog =
+        target instanceof Element && target.closest('[role="dialog"]') !== null;
+      if (outsideField || inDialog || !copyPreviewSelection()) return;
       e.preventDefault();
       e.stopPropagation();
     };

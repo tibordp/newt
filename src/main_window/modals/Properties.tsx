@@ -227,7 +227,7 @@ function InfoRow({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div className={styles.infoRow}>
       <dt>{label}</dt>
-      <dd>{value}</dd>
+      <dd className="selectable">{value}</dd>
     </div>
   );
 }
@@ -627,7 +627,7 @@ export default function Properties({
                   />
                   <div className={styles.octalDisplay}>
                     <span className="sr-only">Octal mode </span>
-                    <code>{octalDisplay}</code>
+                    <code className="selectable">{octalDisplay}</code>
                   </div>
 
                   <div

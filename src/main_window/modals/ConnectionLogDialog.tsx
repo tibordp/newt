@@ -33,7 +33,7 @@ export default function ConnectionLogContent({
       <DialogShell>
         <DialogHeader title="Connection Log" />
         <pre
-          className={styles.log}
+          className={`${styles.log} selectable`}
           ref={ref}
           role="log"
           aria-label="Connection log"
