@@ -32,8 +32,8 @@ mod os {
         if let Ok(stat) = nix::sys::statvfs::statvfs(path)
             && stat.files() > 0
         {
-            facts.push(("Inodes", RowValue::Count(stat.files() as u64)));
-            facts.push(("Free inodes", RowValue::Count(stat.files_free() as u64)));
+            facts.push(("Inodes", RowValue::Count(stat.files())));
+            facts.push(("Free inodes", RowValue::Count(stat.files_free())));
         }
         Some(facts)
     }

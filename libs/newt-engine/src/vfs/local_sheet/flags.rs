@@ -240,7 +240,8 @@ mod os {
         let Ok(stat) = nix::sys::statfs::statfs(path) else {
             return 0;
         };
-        // Signed and 32 bits wide on some targets.
+        // Its width and sign depend on the target.
+        #[allow(clippy::unnecessary_cast)]
         let kind = stat.filesystem_type().0 as i64 & 0xFFFF_FFFF;
         let mut bits = FS_IMMUTABLE_FL | FS_APPEND_FL | FS_NODUMP_FL | FS_NOATIME_FL;
         bits |= match kind {
