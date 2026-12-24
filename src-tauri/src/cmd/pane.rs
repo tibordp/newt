@@ -426,7 +426,7 @@ pub async fn cmd_open_in_other_pane(
         )
     {
         let request = browse_request(&ctx, &file.name, target_path, format).await?;
-        target_path = VfsPath::root(ctx.mount_vfs(request).await?.vfs_id);
+        target_path = VfsPath::root(ctx.mount_vfs(request).await?);
     }
 
     ctx.with_pane_update_async(target, |_gs, pane| async move {
@@ -551,7 +551,7 @@ async fn browse(
     format: Option<BrowseFormat>,
 ) -> Result<(), Error> {
     let request = browse_request(&ctx, name, source, format).await?;
-    let root = VfsPath::root(ctx.mount_vfs(request).await?.vfs_id);
+    let root = VfsPath::root(ctx.mount_vfs(request).await?);
     ctx.with_pane_update_async(pane_handle, |_gs, pane| async move {
         pane.navigate_to(root).await?;
         Ok(())

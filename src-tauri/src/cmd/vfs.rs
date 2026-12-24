@@ -30,15 +30,11 @@ async fn mount_and_navigate(
         MountRequest::Agent { .. } => "agent",
     };
     log::info!("cmd: mount {} pane={:?}", kind, pane_handle);
-    let response = ctx.mount_vfs(request).await.inspect_err(|e| {
+    let vfs_id = ctx.mount_vfs(request).await.inspect_err(|e| {
         log::error!("cmd: mount {} failed: {}", kind, e);
     })?;
-    log::info!(
-        "cmd: mount {} succeeded, vfs_id={:?}",
-        kind,
-        response.vfs_id
-    );
-    let vfs_path = ctx.vfs_initial_path(response.vfs_id).await;
+    log::info!("cmd: mount {} succeeded, vfs_id={:?}", kind, vfs_id);
+    let vfs_path = ctx.vfs_initial_path(vfs_id).await;
 
     ctx.with_pane_update_async(pane_handle, |gs, pane| async move {
         gs.close_modal();
@@ -184,8 +180,8 @@ pub async fn switch_vfs(
                     type_name
                 ))
             })?;
-        let response = ctx.mount_vfs(request()).await?;
-        ctx.vfs_initial_path(response.vfs_id).await
+        let vfs_id = ctx.mount_vfs(request()).await?;
+        ctx.vfs_initial_path(vfs_id).await
     };
 
     ctx.with_pane_update_async(pane_handle, |gs, pane| async move {

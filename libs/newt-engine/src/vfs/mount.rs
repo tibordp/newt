@@ -98,6 +98,44 @@ pub struct MountedVfsInfo {
     pub vfs_id: VfsId,
     pub descriptor: Arc<dyn VfsDescriptor>,
     pub origin: Option<VfsPath>,
+    /// The file it reads, for an archive or a disc image.
+    pub file: Option<MountedFile>,
+}
+
+/// A file as a mount opens it. Two requests with an equal one read the
+/// same contents the same way, so one mount serves both.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MountedFile {
+    origin: VfsPath,
+    /// `None` for a disc image.
+    format: Option<super::archive::ArchiveFormat>,
+    size: Option<u64>,
+    modified: Option<i64>,
+    changed: Option<i64>,
+}
+
+impl MountedFile {
+    /// The file `request` opens, as it is now; `None` for a mount that
+    /// doesn't read one.
+    pub async fn of(request: &MountRequest, fs: &dyn Filesystem) -> Result<Option<Self>, Error> {
+        let (origin, format) = match request {
+            MountRequest::Archive { origin, format } => (origin, Some(*format)),
+            MountRequest::Disc { origin } => (origin, None),
+            MountRequest::S3 { .. }
+            | MountRequest::Sftp { .. }
+            | MountRequest::Search { .. }
+            | MountRequest::Remote { .. }
+            | MountRequest::Agent { .. } => return Ok(None),
+        };
+        let file = fs.file_info(origin.clone(), true).await?;
+        Ok(Some(Self {
+            origin: origin.clone(),
+            format,
+            size: file.size,
+            modified: file.modified,
+            changed: file.changed,
+        }))
+    }
 }
 
 impl From<MountResponse> for MountedVfsInfo {
@@ -106,6 +144,7 @@ impl From<MountResponse> for MountedVfsInfo {
             vfs_id: response.vfs_id,
             descriptor: response.descriptor.decode(),
             origin: response.origin,
+            file: None,
         }
     }
 }
@@ -339,5 +378,45 @@ impl VfsManager for VfsRegistryManager {
             .unmount(vfs_id)
             .map(|_| ())
             .ok_or_else(|| Error::custom(format!("cannot unmount VFS {}", vfs_id)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::archive::ArchiveFormat;
+    use super::*;
+    use crate::test_support::MockVfs;
+    use crate::vfs::VfsRegistryFs;
+
+    #[tokio::test]
+    async fn one_mount_serves_a_file_until_it_changes() {
+        let vfs = MockVfs::builder()
+            .file("/a.gz", b"one")
+            .file("/b.gz", b"one")
+            .modified("/a.gz", 1)
+            .modified("/b.gz", 1)
+            .build();
+        let fs = VfsRegistryFs::new(Arc::new(VfsRegistry::with_root(vfs.clone())));
+        let origin =
+            |path: &str| VfsPath::new(VfsId::ROOT, newt_common::path::PathBuf::from_wire_str(path));
+        let archive = |path: &str, format| MountRequest::Archive {
+            origin: origin(path),
+            format,
+        };
+        let of = async |request: MountRequest| MountedFile::of(&request, &fs).await.unwrap();
+
+        let mounted = of(archive("/a.gz", ArchiveFormat::Zip)).await;
+        assert!(mounted.is_some());
+        assert_eq!(mounted, of(archive("/a.gz", ArchiveFormat::Zip)).await);
+
+        assert_ne!(mounted, of(archive("/b.gz", ArchiveFormat::Zip)).await);
+        assert_ne!(mounted, of(archive("/a.gz", ArchiveFormat::Tar)).await);
+        let disc = MountRequest::Disc {
+            origin: origin("/a.gz"),
+        };
+        assert_ne!(mounted, of(disc).await);
+
+        vfs.put_file("/a.gz", b"rewritten");
+        assert_ne!(mounted, of(archive("/a.gz", ArchiveFormat::Zip)).await);
     }
 }

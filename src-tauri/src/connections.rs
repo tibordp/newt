@@ -712,8 +712,7 @@ pub async fn mount_into_pane(
     request: newt_engine::vfs::MountRequest,
 ) -> Result<(), Error> {
     ctx.clear_mount_log();
-    let response = ctx.mount_vfs(request).await?;
-    let vfs_path = newt_common::path::VfsPath::root(response.vfs_id);
+    let vfs_path = newt_common::path::VfsPath::root(ctx.mount_vfs(request).await?);
 
     ctx.with_pane_update_async(pane_handle, |gs, pane| async move {
         gs.close_modal();

@@ -167,7 +167,8 @@ struct IndexState {
     /// exactly where it stopped and the next run continues from there.
     indexer: tokio::sync::Mutex<Option<StreamIndexer<ThinningBudget>>>,
     completed: tokio::sync::OnceCell<StreamIndex>,
-    error: tokio::sync::OnceCell<String>,
+    /// Why the last run failed, until the next one starts.
+    error: parking_lot::RwLock<Option<String>>,
     /// Notified whenever the tree changes or indexing completes or fails.
     updated: Notify,
 }
@@ -211,7 +212,7 @@ impl CompressedFileVfs {
                 tree: parking_lot::RwLock::new(tree),
                 indexer: tokio::sync::Mutex::new(None),
                 completed: tokio::sync::OnceCell::new(),
-                error: tokio::sync::OnceCell::new(),
+                error: parking_lot::RwLock::new(None),
                 updated: Notify::new(),
             }),
             job: super::super::BackgroundJob::new(super::super::RestartPolicy::Resettable),
@@ -228,6 +229,14 @@ impl CompressedFileVfs {
         let state = self.state.clone();
         let reporter = self.reporter.clone();
         self.job.acquire(move |handle| {
+            {
+                // A new run retries what the last one failed at, unless it
+                // was shut down before it began: that error is final.
+                let mut error = state.error.write();
+                if !handle.is_cancelled() {
+                    *error = None;
+                }
+            }
             tokio::spawn(async move {
                 let result = Self::run_indexing(
                     upstream,
@@ -243,7 +252,7 @@ impl CompressedFileVfs {
                     Ok(()) => handle.mark_done(),
                     Err(e) => {
                         log::error!("compressed file indexing failed: {:?}", e);
-                        let _ = state.error.set(e.to_string());
+                        state.error.write().get_or_insert(e.to_string());
                     }
                 }
                 state.updated.notify_waiters();
@@ -351,8 +360,8 @@ impl CompressedFileVfs {
             if let Some(index) = self.state.completed.get() {
                 return Ok((index, guard));
             }
-            if let Some(err) = self.state.error.get() {
-                return Err(Error::custom(err.clone()));
+            if let Some(err) = self.state.error.read().clone() {
+                return Err(Error::custom(err));
             }
             notified.await;
         }
@@ -419,8 +428,8 @@ impl Vfs for CompressedFileVfs {
     }
 
     fn unmounted(&self) {
-        let _ = self.state.error.set("the archive was unmounted".into());
         self.job.shut_down();
+        *self.state.error.write() = Some("the archive was unmounted".into());
         self.state.updated.notify_waiters();
     }
 
@@ -447,8 +456,8 @@ impl Vfs for CompressedFileVfs {
             if self.state.completed.get().is_some() {
                 return Ok(self.state.tree.read().list(std_path)?.into());
             }
-            if let Some(err) = self.state.error.get() {
-                return Err(Error::custom(err.clone()));
+            if let Some(err) = self.state.error.read().clone() {
+                return Err(Error::custom(err));
             }
             notified.await;
         }

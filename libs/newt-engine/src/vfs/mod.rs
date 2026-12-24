@@ -36,8 +36,8 @@ pub use disc::DiscVfs;
 pub use file::{File, FileChunk, FileList, FsStats, Mode, Symlink, ToUnix, UserGroup};
 pub use local::LocalVfs;
 pub use mount::{
-    MountContext, MountRequest, MountResponse, MountedVfsInfo, SNIFF_LEN, SftpAskpass, VfsManager,
-    VfsManagerRemote, VfsRegistryManager, sniff_mount_request,
+    MountContext, MountRequest, MountResponse, MountedFile, MountedVfsInfo, SNIFF_LEN, SftpAskpass,
+    VfsManager, VfsManagerRemote, VfsRegistryManager, sniff_mount_request,
 };
 pub use native_fs::{NativeFs, NativeFsDescriptor, Reach};
 pub use origin::OriginDisplay;

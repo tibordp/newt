@@ -333,7 +333,8 @@ async fn zstd_reads_over_strict_upstream() {
 
 /// Indexing failure propagates: if the upstream `read_range` errors
 /// during the async indexing path, the tar VFS surfaces it (rather than
-/// hanging waiting for an index that will never arrive).
+/// hanging waiting for an index that will never arrive), and the next
+/// read tries again.
 #[tokio::test]
 async fn upstream_read_range_failure_during_indexing_surfaces() {
     let upstream = MockVfs::builder()
@@ -346,7 +347,7 @@ async fn upstream_read_range_failure_during_indexing_surfaces() {
                 kind: ErrorKind::Connection,
                 message: "simulated upstream failure".into(),
             },
-            remaining: None,
+            remaining: Some(1),
         })
         .build();
 
@@ -371,6 +372,11 @@ async fn upstream_read_range_failure_during_indexing_surfaces() {
         "unexpected error: {}",
         err.message
     );
+
+    let mut content = Vec::new();
+    let mut reader = vfs.open_read_async(&vp("/hello.txt")).await.unwrap();
+    reader.read_to_end(&mut content).await.unwrap();
+    assert_eq!(content, HELLO);
 }
 
 /// A link resolves through the archive's own tree, `..` included.

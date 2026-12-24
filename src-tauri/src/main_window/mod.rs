@@ -19,7 +19,7 @@ use newt_engine::shell::ShellService;
 use newt_engine::terminal::TerminalClient;
 use newt_engine::terminal::TerminalHandle;
 use newt_engine::vfs::UserGroup;
-use newt_engine::vfs::{EncodedDescriptor, vfs_types};
+use newt_engine::vfs::{MountedFile, MountedVfsInfo, vfs_types};
 use parking_lot::{Mutex, RwLock};
 use serde::ser::SerializeMap;
 use serde::ser::SerializeSeq;
@@ -2168,53 +2168,34 @@ impl MainWindowContext {
         Ok(targets)
     }
 
-    pub async fn mount_vfs(
-        &self,
-        request: newt_engine::vfs::MountRequest,
-    ) -> Result<newt_engine::vfs::MountResponse, Error> {
-        // Archive dedup: if there's already a mount with the same origin,
-        // reuse it. With history-anchored auto-unmount, an archive the
-        // user navigates back into is almost always still mounted; this
-        // makes a re-entry a registry lookup rather than a re-mount, and
-        // also coalesces things like clicking the same archive twice. Race
-        // window between concurrent mounts of the same origin is left
-        // alone — worst case is what we have today (two mounts), and
-        // single-user UX rarely produces concurrent calls.
-        //
-        // Staleness is handled separately by `Vfs::revalidate`, called by
-        // the navigation layer when a pane re-enters this VFS.
-        if let newt_engine::vfs::MountRequest::Archive { origin, .. } = &request
-            && let Some(existing) = self.with_session(|s| {
-                s.mounted_vfs.read().iter().find_map(|(_, info)| {
-                    // Match on type too — searches also carry an origin
-                    // (their root directory), and a dedup must never hand
-                    // back a non-archive mount.
-                    if info.descriptor.type_name() == "archive"
-                        && info.origin.as_ref() == Some(origin)
-                    {
-                        Some(newt_engine::vfs::MountResponse {
-                            vfs_id: info.vfs_id,
-                            descriptor: EncodedDescriptor::new(info.descriptor.as_ref()),
-                            origin: info.origin.clone(),
-                        })
-                    } else {
-                        None
-                    }
-                })
+    pub async fn mount_vfs(&self, request: newt_engine::vfs::MountRequest) -> Result<VfsId, Error> {
+        // An archive or disc image stays mounted while a pane's history
+        // reaches it, so opening one again mostly finds it here, indexed and
+        // unlocked. Two concurrent mounts of one file can still both go
+        // ahead, which costs only the second index.
+        let file = MountedFile::of(&request, self.fs()?.as_ref()).await?;
+        if file.is_some()
+            && let Some(vfs_id) = self.with_session(|s| {
+                s.mounted_vfs
+                    .read()
+                    .values()
+                    .find_map(|info| (info.file == file).then_some(info.vfs_id))
             })?
         {
-            return Ok(existing);
+            return Ok(vfs_id);
         }
 
         let vfs_manager = self.with_session(|s| s.vfs_manager.clone())?;
-        let response = vfs_manager.mount(request).await?;
+        let mounted = MountedVfsInfo {
+            file,
+            ..vfs_manager.mount(request).await?.into()
+        };
+        let vfs_id = mounted.vfs_id;
         self.with_session(|s| {
-            s.mounted_vfs
-                .write()
-                .insert(response.vfs_id, response.clone().into());
+            s.mounted_vfs.write().insert(vfs_id, mounted);
         })?;
         self.refresh_mount_summary();
-        Ok(response)
+        Ok(vfs_id)
     }
 
     pub async fn unmount_vfs(&self, vfs_id: VfsId) -> Result<(), Error> {

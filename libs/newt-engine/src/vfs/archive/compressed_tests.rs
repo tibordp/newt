@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use tokio::io::AsyncReadExt;
 
-use crate::test_support::{MockVfs, MockVfsConfig};
+use crate::test_support::{FailureSpec, MockVfs, MockVfsConfig};
 use crate::vfs::{CompressedFileVfs, OriginDisplay, Vfs};
 use newt_common::ErrorKind;
 use newt_common::path::PathBuf;
@@ -28,6 +28,10 @@ fn mount(bytes: &[u8], path: &str) -> Arc<CompressedFileVfs> {
         })
         .file(path, bytes)
         .build();
+    mount_on(upstream, path)
+}
+
+fn mount_on(upstream: Arc<MockVfs>, path: &str) -> Arc<CompressedFileVfs> {
     let reporter: Arc<dyn crate::vfs::ProgressReporter> = Arc::new(
         crate::vfs::ScopedReporter::new(Arc::new(crate::vfs::NoopProgressSink), VfsId(1)),
     );
@@ -178,4 +182,36 @@ async fn indexing_resumes_after_the_last_consumer_leaves() {
     assert!(list.partial.is_none());
     assert_eq!(list.files[1].size, Some(SIMPLE_TAR.len() as u64));
     assert_eq!(read_to_vec(&vfs, "/simple.tar").await, SIMPLE_TAR);
+}
+
+/// A failed index is reported once: listing again tries again. Unmounting
+/// is final.
+#[tokio::test]
+async fn a_failed_index_is_retried_until_unmounted() {
+    let path = "/simple.tar.gz";
+    let upstream = MockVfs::builder()
+        .file(path, SIMPLE_TAR_GZ)
+        .failure(FailureSpec {
+            path: vp(path),
+            operation: "read_at",
+            error: newt_common::Error {
+                kind: ErrorKind::Connection,
+                message: "simulated upstream failure".into(),
+            },
+            remaining: Some(1),
+        })
+        .build();
+    let vfs = mount_on(upstream, path);
+
+    let err = vfs.list_files(&vp("/"), None).await.unwrap_err();
+    assert!(err.message.contains("simulated upstream failure"));
+    let list = vfs.list_files(&vp("/"), None).await.unwrap();
+    assert_eq!(list.files[1].size, Some(SIMPLE_TAR.len() as u64));
+
+    let vfs = mount(SIMPLE_TAR_GZ, path);
+    vfs.unmounted();
+    for _ in 0..2 {
+        let err = vfs.list_files(&vp("/"), None).await.unwrap_err();
+        assert!(err.message.contains("unmounted"));
+    }
 }

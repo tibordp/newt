@@ -185,8 +185,8 @@ struct TarIndexingState {
     /// has indexed. Published after the tree it was built into, so a path
     /// the tree resolves is in it.
     snapshot: parking_lot::RwLock<Option<Arc<iluvatar::ArchiveIndex>>>,
-    /// Set if indexing failed with an error message.
-    error: tokio::sync::OnceCell<String>,
+    /// Why the last run failed, until the next one starts.
+    error: parking_lot::RwLock<Option<String>>,
     /// Set when the archive ends inside a header or member. The index
     /// still covers everything before the cut: the member it lands in is
     /// listed, and reading it fails.
@@ -237,7 +237,7 @@ impl TarArchiveVfs {
                 engine: tokio::sync::Mutex::new(None),
                 completed_index: tokio::sync::OnceCell::new(),
                 snapshot: parking_lot::RwLock::new(None),
-                error: tokio::sync::OnceCell::new(),
+                error: parking_lot::RwLock::new(None),
                 truncated: tokio::sync::OnceCell::new(),
                 updated: Notify::new(),
             }),
@@ -258,6 +258,14 @@ impl TarArchiveVfs {
         let state = self.state.clone();
         let reporter = self.reporter.clone();
         self.job.acquire(move |handle| {
+            {
+                // A new run retries what the last one failed at, unless it
+                // was shut down before it began: that error is final.
+                let mut error = state.error.write();
+                if !handle.is_cancelled() {
+                    *error = None;
+                }
+            }
             tokio::spawn(async move {
                 let result = Self::run_indexing(
                     upstream,
@@ -271,7 +279,7 @@ impl TarArchiveVfs {
                     Ok(()) => handle.mark_done(),
                     Err(e) => {
                         log::error!("archive indexing failed: {:?}", e);
-                        let _ = state.error.set(e.to_string());
+                        state.error.write().get_or_insert(e.to_string());
                     }
                 }
                 state.updated.notify_waiters();
@@ -451,8 +459,8 @@ impl TarArchiveVfs {
             if let Some(index) = self.state.completed_index.get() {
                 return Ok((index.clone(), guard));
             }
-            if let Some(err) = self.state.error.get() {
-                return Err(Error::custom(err.clone()));
+            if let Some(err) = self.state.error.read().clone() {
+                return Err(Error::custom(err));
             }
             let snapshot = self.state.snapshot.read().clone();
             if let Some(index) = snapshot
@@ -542,8 +550,8 @@ impl Vfs for TarArchiveVfs {
     }
 
     fn unmounted(&self) {
-        let _ = self.state.error.set("the archive was unmounted".into());
         self.job.shut_down();
+        *self.state.error.write() = Some("the archive was unmounted".into());
         self.state.updated.notify_waiters();
     }
 
@@ -573,8 +581,8 @@ impl Vfs for TarArchiveVfs {
                 .list(std_path)
                 .map(|files| super::super::VfsFileList { files, partial });
         }
-        if let Some(err) = self.state.error.get() {
-            return Err(Error::custom(err.clone()));
+        if let Some(err) = self.state.error.read().clone() {
+            return Err(Error::custom(err));
         }
 
         log::debug!(
@@ -598,8 +606,8 @@ impl Vfs for TarArchiveVfs {
                 );
                 break;
             }
-            if let Some(err) = self.state.error.get() {
-                return Err(Error::custom(err.clone()));
+            if let Some(err) = self.state.error.read().clone() {
+                return Err(Error::custom(err));
             }
 
             // Send only NEW files as a delta batch
