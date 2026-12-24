@@ -50,6 +50,29 @@
   font-style: italic;
 }
 
+// Room for any size, so the dialog keeps its width while one is calculated.
+.withFolderSize {
+  min-width: 330px;
+}
+
+.calculate[aria-disabled="true"] {
+  opacity: 0.5;
+}
+
+.notCalculated {
+  color: var(--color-fg-muted);
+}
+
+// As in the Size column.
+.partialValue {
+  opacity: 0.7;
+}
+
+.unreadable {
+  color: var(--color-fg-muted);
+  font-size: var(--font-size-sm);
+}
+
 // -- Permissions --
 
 .permSectionHeader {

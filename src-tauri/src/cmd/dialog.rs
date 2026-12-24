@@ -11,7 +11,8 @@ use tauri::Manager;
 use super::MODE_MASK;
 use crate::common::Error;
 use crate::main_window::batch_rename::{BatchRenameFilter, BatchRenameSession};
-use crate::main_window::pane::FilterMode;
+use crate::main_window::folder_size::{FolderSize, SizeScope};
+use crate::main_window::pane::{FilterMode, is_folder};
 use crate::main_window::quick_open::QuickOpenRun;
 use crate::main_window::{
     MainWindowContext, ModalContext, ModalData, ModalDataKind, PaneHandle, PropertySheetState,
@@ -238,6 +239,7 @@ pub async fn dialog(
                         name,
                         size: dir_entry.and_then(|f| f.size),
                         allocated_size: dir_entry.and_then(|f| f.allocated_size),
+                        folder_size: Some(FolderSize::new(&pane, pane_path, SizeScope::Folder)),
                         hard_links: dir_entry.and_then(|f| f.hard_links),
                         inode: dir_entry.and_then(|f| f.inode),
                         device_id: dir_entry.and_then(|f| f.device_id),
@@ -302,6 +304,7 @@ pub async fn dialog(
                         name,
                         size: None,
                         allocated_size: None,
+                        folder_size: None,
                         hard_links: None,
                         inode: None,
                         device_id: None,
@@ -382,6 +385,14 @@ pub async fn dialog(
                     } else {
                         None
                     };
+
+                    let folder_size = files.iter().any(|f| is_folder(f)).then(|| {
+                        FolderSize::new(
+                            &pane,
+                            view_state.path.clone(),
+                            SizeScope::Entries(Arc::new(keys.iter().cloned().collect())),
+                        )
+                    });
 
                     let (hard_links, inode, device_id) = if files.len() == 1 {
                         (files[0].hard_links, files[0].inode, files[0].device_id)
@@ -466,6 +477,7 @@ pub async fn dialog(
                         name,
                         size,
                         allocated_size,
+                        folder_size,
                         hard_links,
                         inode,
                         device_id,
@@ -1232,6 +1244,23 @@ pub async fn batch_rename_start(ctx: MainWindowContext, rule: Rule) -> Result<()
         gs.close_modal();
         Ok(())
     })
+}
+
+/// Calculate the size of the folders the open Properties dialog is about.
+#[tauri::command]
+#[specta::specta]
+pub fn calculate_folder_size(ctx: MainWindowContext) -> Result<(), Error> {
+    let folder_size = match &*ctx.modal().0.read() {
+        Some(ModalData {
+            kind: ModalDataKind::Properties { folder_size, .. },
+            ..
+        }) => folder_size.clone(),
+        _ => None,
+    };
+    if let Some(folder_size) = folder_size {
+        folder_size.calculate();
+    }
+    ctx.publish()
 }
 
 /// The Go to File palette's query changed.

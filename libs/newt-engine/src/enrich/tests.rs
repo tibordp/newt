@@ -183,6 +183,9 @@ fn enrichment_event_bincode_round_trip() {
                     "sub".into(),
                     Annotation::RecursiveSize {
                         bytes: 42,
+                        apparent: 40,
+                        files: 3,
+                        folders: 1,
                         complete: false,
                         unreadable: 0,
                     },
@@ -392,6 +395,7 @@ fn final_sizes(
             bytes,
             complete,
             unreadable,
+            ..
         } = annotation
         {
             map.insert(key.clone(), (*bytes, *complete, *unreadable));
@@ -460,6 +464,87 @@ async fn du_reports_a_lower_bound_when_a_subtree_cannot_be_listed() {
         sizes.get("a"),
         Some(&(disk_usage(&dir.join("a/f1")), true, 1))
     );
+
+    // So does an entry that itself can't be listed.
+    let (entries, _, _) = collect_scoped_events(
+        &enrichers,
+        VfsPath::new(VfsId::ROOT, PathBuf::from_native(&dir.join("a"))),
+        &["du"],
+        EnrichScope::AllEntries,
+    )
+    .await;
+    assert_eq!(final_sizes(&entries).get("locked"), Some(&(0, true, 1)));
+}
+
+/// Links and special files count as files; a hard link counts as a file
+/// each time but takes its space once.
+#[cfg(unix)]
+#[tokio::test]
+async fn du_counts_what_is_inside_and_its_apparent_size() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().canonicalize().unwrap();
+    std::fs::create_dir_all(dir.join("a/sub/empty")).unwrap();
+    std::fs::write(dir.join("a/f"), "abc").unwrap();
+    std::fs::hard_link(dir.join("a/f"), dir.join("a/sub/f")).unwrap();
+    std::os::unix::fs::symlink("sub", dir.join("a/link")).unwrap();
+    std::fs::File::create(dir.join("a/sparse"))
+        .unwrap()
+        .set_len(1 << 20)
+        .unwrap();
+
+    let registry = Arc::new(VfsRegistry::with_root(Arc::new(LocalVfs::new())));
+    let enrichers = Enrichers::new(registry).with(Arc::new(super::du::DuEnricher));
+    let root_path = VfsPath::new(VfsId::ROOT, PathBuf::from_native(&dir));
+    let (entries, _, _) =
+        collect_scoped_events(&enrichers, root_path, &["du"], EnrichScope::AllEntries).await;
+    let (_, last) = entries.last().unwrap();
+    let Annotation::RecursiveSize {
+        apparent,
+        files,
+        folders,
+        ..
+    } = last
+    else {
+        panic!("unexpected annotation: {last:?}");
+    };
+    assert_eq!((*apparent, *files, *folders), ((1 << 20) + 3, 4, 2));
+}
+
+/// A search result is sized where it really is.
+#[tokio::test]
+async fn du_sizes_a_folder_among_search_results() {
+    use crate::test_support::MockVfs;
+    use crate::vfs::{MountRequest, SearchParams, VfsManager, VfsRegistryManager};
+
+    let vfs = MockVfs::builder()
+        .dir("/top")
+        .dir("/top/hit")
+        .file("/top/hit/f", b"12345")
+        .build();
+    let registry = Arc::new(VfsRegistry::with_root(vfs));
+    let results = VfsRegistryManager::new(registry.clone())
+        .mount(MountRequest::Search {
+            root: VfsPath::root(VfsId::ROOT),
+            params: Box::new(SearchParams {
+                name_pattern: Some("hit".into()),
+                ..Default::default()
+            }),
+        })
+        .await
+        .unwrap();
+    // The search runs while something lists it as it goes.
+    let (search, root) = registry.resolve(&VfsPath::root(results.vfs_id)).unwrap();
+    let (tx, mut rx) = mpsc::channel(64);
+    let (found, ()) = tokio::join!(search.list_files(&root, Some(tx)), async {
+        while rx.recv().await.is_some() {}
+    });
+    found.unwrap();
+
+    let path = VfsPath::root(results.vfs_id);
+    let enrichers = Enrichers::new(registry).with(Arc::new(super::du::DuEnricher));
+    let (entries, _, _) =
+        collect_scoped_events(&enrichers, path, &["du"], EnrichScope::AllEntries).await;
+    assert_eq!(final_sizes(&entries).values().next(), Some(&(5, true, 0)));
 }
 
 #[tokio::test]

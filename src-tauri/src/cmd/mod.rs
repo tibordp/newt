@@ -435,6 +435,7 @@ pub fn create_specta_builder() -> Builder<Wry> {
             dialog::cmd_start_search,
             dialog::cmd_hot_paths,
             dialog::cmd_quick_open,
+            dialog::calculate_folder_size,
             dialog::quick_open_query,
             dialog::quick_open_accept,
             preferences::cmd_add_bookmark,

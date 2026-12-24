@@ -1,6 +1,7 @@
 import { useId, useState, useMemo } from "react";
 import {
   commands,
+  type FolderSizeSummary,
   type FsStats,
   type PropertyPatchOp,
   type SharedTime,
@@ -39,15 +40,18 @@ function formatUserGroup(ug: UserGroup | null, isSingle: boolean): string {
 
 const userGroupText = (ug: UserGroup) => ug.name ?? String(ug.id);
 
-/// Prefixed size followed by the exact byte count.
+/// Prefixed size followed by the exact byte count, with a `+` when it is a
+/// lower bound.
 function formatSize(
   bytes: number | null,
   units: SizeUnits,
   locale?: string,
+  atLeast = false,
 ): string {
   if (bytes == null) return "-";
-  if (bytes < 1000) return `${bytes.toLocaleString(locale)} bytes`;
-  return `${formatBytes(bytes, units, locale)} (${bytes.toLocaleString(locale)} bytes)`;
+  const more = atLeast ? "+" : "";
+  if (bytes < 1000) return `${bytes.toLocaleString(locale)}${more} bytes`;
+  return `${formatBytes(bytes, units, locale)}${more} (${bytes.toLocaleString(locale)} bytes)`;
 }
 
 const PERM_CLASSES = ["Owner", "Group", "Other"];
@@ -228,6 +232,85 @@ function InfoRow({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
+function FolderSizeRows({
+  summary,
+  units,
+  locale,
+}: {
+  summary: FolderSizeSummary;
+  units: SizeUnits;
+  locale?: string;
+}) {
+  const { size, allocated, files, folders, complete, unreadable, running } =
+    summary;
+  const count = (n: number, one: string, many: string) =>
+    `${n.toLocaleString(locale)} ${n === 1 ? one : many}`;
+  const atLeast = !complete || unreadable > 0;
+  const shown = (value: string) => (
+    <span className={complete ? undefined : styles.partialValue}>{value}</span>
+  );
+  return (
+    <>
+      <InfoRow
+        label="Size"
+        value={
+          size == null ? (
+            <span className={styles.notCalculated}>Not calculated</span>
+          ) : (
+            shown(formatSize(size, units, locale, atLeast))
+          )
+        }
+      />
+      {allocated != null && (
+        <InfoRow
+          label="Size on disk"
+          value={shown(formatSize(allocated, units, locale, atLeast))}
+        />
+      )}
+      {size != null && (
+        <InfoRow
+          label="Contains"
+          value={
+            <>
+              {shown(
+                `${count(files, "file", "files")}, ${count(folders, "folder", "folders")}`,
+              )}
+              {unreadable > 0 && (
+                <div className={styles.unreadable}>
+                  {count(unreadable, "folder", "folders")} could not be read
+                </div>
+              )}
+            </>
+          }
+        />
+      )}
+      {summary.can_calculate && (
+        <InfoRow
+          label=""
+          value={
+            <button
+              type="button"
+              // WebKit on a Mac only tabs to a button with a tabindex.
+              tabIndex={0}
+              className={styles.calculate}
+              aria-disabled={running}
+              onClick={() => {
+                if (!running) safe(commands.calculateFolderSize());
+              }}
+            >
+              {running
+                ? "Calculating\u2026"
+                : size == null
+                  ? "Calculate Size"
+                  : "Recalculate Size"}
+            </button>
+          }
+        />
+      )}
+    </>
+  );
+}
+
 // Volume classification + space, shown for volume-root properties.
 function VolumeSection({
   fsStats,
@@ -271,6 +354,7 @@ export default function Properties({
   name,
   size,
   allocated_size,
+  folder_size,
   hard_links,
   inode,
   device_id,
@@ -436,7 +520,9 @@ export default function Properties({
       />
       <DialogBody>
         <div className={canEdit ? styles.columns : undefined}>
-          <div className={styles.infoSection}>
+          <div
+            className={`${styles.infoSection} ${folder_size ? styles.withFolderSize : ""}`}
+          >
             <dl className={styles.infoList}>
               {isSingle && <InfoRow label="Name" value={visibleName(name)} />}
               {isSingle && (
@@ -460,10 +546,17 @@ export default function Properties({
               )}
               {/* A volume-root dialog has no meaningful entry size —
                   the Volume section carries the numbers instead. */}
-              {!(fs_stats && size == null) && (
+              {folder_size && (
+                <FolderSizeRows
+                  summary={folder_size}
+                  units={units}
+                  locale={locale}
+                />
+              )}
+              {!folder_size && !(fs_stats && size == null) && (
                 <InfoRow label="Size" value={formatSize(size, units, locale)} />
               )}
-              {allocated_size != null && (
+              {!folder_size && allocated_size != null && (
                 <InfoRow
                   label="Size on disk"
                   value={formatSize(allocated_size, units, locale)}

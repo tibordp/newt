@@ -19,6 +19,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::common::Error;
 use crate::common::UpdatePublisher;
+use crate::main_window::folder_size::{FolderSizeSummary, SizeScope};
 use crate::main_window::session::VfsInfo;
 use crate::session_memory::PaneLocation;
 use std::collections::BTreeSet;
@@ -780,27 +781,36 @@ impl Pane {
         }
     }
 
-    /// Run a manually-triggered enricher (du keybinds) for the pane's
-    /// current directory. Runs on its own lane so it isn't superseded
-    /// by the automatic enrichment that refreshes restart — only Esc,
-    /// navigation (both via [`cancel`](Self::cancel)) or a newer manual
-    /// trigger stop it.
-    pub async fn run_manual_enrichment(
-        self: Arc<Self>,
-        enrichers: Vec<String>,
-        scope: EnrichScope,
-    ) {
+    /// Size the folders `scope` covers, in place of any sizing in flight.
+    /// Runs on its own lane so it isn't superseded by the automatic
+    /// enrichment that refreshes restart — only Esc, navigation (both via
+    /// [`cancel`](Self::cancel)) or a newer sizing stop it.
+    pub fn calculate_sizes(self: &Arc<Self>, scope: SizeScope) {
         let path = self.path();
         let token = CancellationToken::new();
         if let Some(previous) = self.manual_enrich.lock().replace(token.clone()) {
             previous.cancel();
         }
+        let run = self.view_state_mut().start_sizing(&scope);
+        tauri::async_runtime::spawn(self.clone().run_sizing(path, scope, run, token));
+    }
 
+    async fn run_sizing(
+        self: Arc<Self>,
+        path: VfsPath,
+        scope: SizeScope,
+        run: Arc<HashSet<String>>,
+        token: CancellationToken,
+    ) {
+        let scope = match scope {
+            SizeScope::Folder => EnrichScope::AllEntries,
+            SizeScope::Entries(keys) => EnrichScope::Entries(keys.iter().cloned().collect()),
+        };
         let (tx, mut ev_rx) = mpsc::channel(16);
         let run_path = path.clone();
         let fut = self
             .enricher_client
-            .enrich(path, scope, enrichers.clone(), tx);
+            .enrich(path, scope, vec![DU.to_string()], tx);
         tokio::pin!(fut);
         let mut fut_done = false;
         let mut events_done = false;
@@ -814,15 +824,13 @@ impl Pane {
                 },
                 res = &mut fut, if !fut_done => {
                     if let Err(e) = res {
-                        debug!("manual enrichment failed: {}", e);
+                        debug!("sizing failed: {}", e);
                     }
                     fut_done = true;
                 }
             }
         }
-        // A cancelled run never sent its Finished events — drop this
-        // run's activity labels (and only this run's).
-        if self.view_state_mut().clear_activity_for(&enrichers) {
+        if self.view_state_mut().end_sizing(&run) {
             let _ = self.publisher.publish();
         }
     }
@@ -1848,6 +1856,14 @@ pub enum EntrySet {
     All,
 }
 
+/// The enricher that sizes folders.
+const DU: &str = "du";
+
+/// A directory that has a size of its own to calculate, unlike a link to one.
+pub fn is_folder(f: &File) -> bool {
+    f.is_dir && !f.is_symlink()
+}
+
 /// View model for a pane.
 #[derive(Default, Clone, serde::Serialize, specta::Type)]
 pub struct PaneViewState {
@@ -1904,6 +1920,9 @@ pub struct PaneViewState {
     /// navigation. Merged into `FileView` at window projection.
     #[serde(skip)]
     enrichments: std::collections::BTreeMap<String, HashMap<String, Annotation>>,
+    /// The folders a sizing in progress covers, by key.
+    #[serde(skip)]
+    sizing: Option<Arc<HashSet<String>>>,
     #[serde(skip)]
     enrichment_badges: std::collections::BTreeMap<String, Vec<ContextBadge>>,
     /// Hidden entries dropped from the listing (see `PaneStats::hidden_count`).
@@ -2189,6 +2208,7 @@ impl PaneViewState {
     /// Called when the history cursor moves — annotations are anchored
     /// to the current visit and never survive navigation.
     pub fn clear_enrichments(&mut self) {
+        self.sizing = None;
         if self.enrichments.is_empty()
             && self.enrichment_badges.is_empty()
             && self.enrichment_activity.is_empty()
@@ -2285,6 +2305,97 @@ impl PaneViewState {
             self.enrichment_activity.remove(id);
         }
         self.enrichment_activity.len() != before
+    }
+
+    /// The entries `scope` covers, whether or not the view shows them.
+    fn entries_in(&self, scope: &SizeScope) -> impl Iterator<Item = &File> {
+        self.all_files
+            .iter()
+            .chain(&self.hidden_files)
+            .filter(move |f| f.key() != PARENT_KEY && scope.covers(f.key()))
+    }
+
+    fn start_sizing(&mut self, scope: &SizeScope) -> Arc<HashSet<String>> {
+        let run: Arc<HashSet<String>> = Arc::new(
+            self.entries_in(scope)
+                .filter(|f| is_folder(f))
+                .map(|f| f.key().to_string())
+                .collect(),
+        );
+        self.sizing = Some(run.clone());
+        run
+    }
+
+    /// Whether `run` was still the current one, and so whether to publish.
+    fn end_sizing(&mut self, run: &Arc<HashSet<String>>) -> bool {
+        let current = self.sizing.as_ref().is_some_and(|r| Arc::ptr_eq(r, run));
+        if current {
+            self.sizing = None;
+            // A cancelled run never sent its Finished event.
+            self.enrichment_activity.remove(DU);
+        }
+        current
+    }
+
+    pub fn size_summary(&self, scope: &SizeScope) -> FolderSizeSummary {
+        let sizes = self.enrichments.get(DU);
+        let mut entries = 0;
+        let mut to_size = 0;
+        let mut sized = 0;
+        let mut finished = 0;
+        let mut covered = 0;
+        let mut has_allocated = true;
+        let mut on_disk = 0;
+        let mut total = 0;
+        let mut files = 0;
+        let mut folders = 0;
+        let mut unlisted = 0;
+        for f in self.entries_in(scope) {
+            entries += 1;
+            has_allocated &= f.allocated_size.is_some();
+            if !is_folder(f) {
+                files += 1;
+                total += f.size.unwrap_or(0);
+                on_disk += f.allocated_size.unwrap_or(0);
+                continue;
+            }
+            folders += 1;
+            to_size += 1;
+            covered += usize::from(self.sizing.as_ref().is_some_and(|r| r.contains(f.key())));
+            if let Some(Annotation::RecursiveSize {
+                bytes,
+                apparent,
+                files: files_in,
+                folders: folders_in,
+                complete,
+                unreadable,
+            }) = sizes.and_then(|s| s.get(f.key()))
+            {
+                sized += 1;
+                finished += usize::from(*complete);
+                on_disk += bytes;
+                total += apparent;
+                files += files_in;
+                folders += folders_in;
+                unlisted += unreadable;
+            }
+        }
+        // One folder's contents don't include the folder.
+        if matches!(scope, SizeScope::Entries(_)) && entries == 1 {
+            folders -= to_size as u64;
+        }
+        let known = to_size == 0 || sized > 0;
+        let running = to_size > 0 && covered == to_size;
+        FolderSizeSummary {
+            size: known.then_some(total),
+            allocated: (known && has_allocated && entries > 0).then_some(on_disk),
+            files,
+            folders,
+            complete: finished == to_size && !running && !self.loading && self.partial.is_none(),
+            unreadable: unlisted,
+            running,
+            can_calculate: to_size > 0,
+        }
     }
 
     /// Projects all_selected onto the current window so only visible
@@ -3527,6 +3638,109 @@ mod tests {
             .collect();
         vs.files = vs.all_files.clone();
         vs
+    }
+
+    #[test]
+    fn a_folder_size_sums_what_has_been_calculated() {
+        let entry = |name: &str, is_dir: bool| File {
+            name: name.into(),
+            is_dir,
+            size: Some(10),
+            allocated_size: Some(100),
+            ..Default::default()
+        };
+        let mut vs = PaneViewState {
+            all_files: vec![entry("..", true), entry("a", true), entry("f", false)],
+            hidden_files: vec![entry(".b", true)],
+            ..Default::default()
+        };
+        let only = |keys: &[&str]| {
+            SizeScope::Entries(Arc::new(keys.iter().map(|k| k.to_string()).collect()))
+        };
+        let size = |complete, unreadable| Annotation::RecursiveSize {
+            bytes: 2000,
+            apparent: 1000,
+            files: 5,
+            folders: 2,
+            complete,
+            unreadable,
+        };
+        let annotate = |vs: &mut PaneViewState, key: &str, annotation| {
+            let sizes = vs.enrichments.entry(DU.into()).or_default();
+            sizes.insert(key.into(), annotation);
+        };
+
+        let none = vs.size_summary(&SizeScope::Folder);
+        assert_eq!((none.size, none.allocated), (None, None));
+        assert!(!none.complete);
+        assert!(none.can_calculate && !none.running);
+
+        // A file needs no walk.
+        let file = vs.size_summary(&only(&["f"]));
+        assert_eq!((file.size, file.allocated), (Some(10), Some(100)));
+        assert!(file.complete && !file.can_calculate);
+
+        annotate(&mut vs, "a", size(true, 0));
+        assert_eq!(
+            vs.size_summary(&only(&["a"])),
+            FolderSizeSummary {
+                size: Some(1000),
+                allocated: Some(2000),
+                files: 5,
+                folders: 2,
+                complete: true,
+                unreadable: 0,
+                running: false,
+                can_calculate: true,
+            }
+        );
+        // `.b` is still missing.
+        let partial = vs.size_summary(&SizeScope::Folder);
+        assert_eq!(partial.size, Some(1010));
+        assert!(!partial.complete);
+
+        annotate(&mut vs, ".b", size(true, 3));
+        assert_eq!(
+            vs.size_summary(&SizeScope::Folder),
+            FolderSizeSummary {
+                size: Some(2010),
+                allocated: Some(4100),
+                files: 11,
+                folders: 6,
+                complete: true,
+                unreadable: 3,
+                running: false,
+                can_calculate: true,
+            }
+        );
+
+        vs.hidden_files[0].allocated_size = None;
+        assert_eq!(vs.size_summary(&SizeScope::Folder).allocated, None);
+    }
+
+    #[test]
+    fn a_sizing_runs_until_it_ends_or_another_takes_over() {
+        let mut vs = PaneViewState {
+            all_files: ["a", "b"]
+                .map(|name| File {
+                    name: name.into(),
+                    is_dir: true,
+                    ..Default::default()
+                })
+                .into(),
+            ..Default::default()
+        };
+        let a = SizeScope::Entries(Arc::new(HashSet::from(["a".to_string()])));
+        let first = vs.start_sizing(&a);
+        assert!(vs.size_summary(&a).running);
+        // `b` isn't part of it.
+        assert!(!vs.size_summary(&SizeScope::Folder).running);
+
+        let second = vs.start_sizing(&SizeScope::Folder);
+        assert!(!vs.end_sizing(&first));
+        assert!(vs.size_summary(&SizeScope::Folder).running);
+        assert!(vs.end_sizing(&second));
+        assert!(!vs.size_summary(&a).running);
     }
 
     #[test]

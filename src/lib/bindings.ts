@@ -498,6 +498,8 @@ export const commands = {
 	cmdStartSearch: (paneHandle: PaneHandle, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("cmd_start_search", { paneHandle }, options)),
 	cmdHotPaths: (paneHandle: PaneHandle, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("cmd_hot_paths", { paneHandle }, options)),
 	cmdQuickOpen: (paneHandle: PaneHandle, options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("cmd_quick_open", { paneHandle }, options)),
+	/**  Calculate the size of the folders the open Properties dialog is about. */
+	calculateFolderSize: (options?: InvokeOptions) => typedError<null, string>(__TAURI_INVOKE("calculate_folder_size", undefined, options)),
 	/**  The Go to File palette's query changed. */
 	quickOpenQuery: (query: string, options?: InvokeOptions) => __TAURI_INVOKE<void>("quick_open_query", { query }, options),
 	/**
@@ -558,7 +560,9 @@ export type AlternateMode = "dissect" | "hex";
  */
 export type Annotation = ({ git: GitEntryStatus }) & { package?: never; recursive_size?: never } | 
 /**
- *  Recursively computed size of a directory entry. `complete` is
+ *  Recursively computed size of a directory entry: `bytes` is space on
+ *  disk where the filesystem reports it, `apparent` the sum of the
+ *  files' sizes, `files` and `folders` what is inside. `complete` is
  *  false while the walk is still running (or was cancelled) — the
  *  frontend renders such values with a trailing `+`. `unreadable`
  *  counts directories the walk could not list, which makes a
@@ -566,6 +570,9 @@ export type Annotation = ({ git: GitEntryStatus }) & { package?: never; recursiv
  */
 ({ recursive_size: {
 	bytes: number,
+	apparent: number,
+	files: number,
+	folders: number,
 	complete: boolean,
 	unreadable: number,
 } }) & { git?: never; package?: never } | 
@@ -1824,6 +1831,24 @@ export type FolderConflict =
 /**  Remove it and put the source in its place. */
 "replace" | "ask";
 
+export type FolderSizeSummary = {
+	/**  Apparent size; `None` until any folder has been sized. */
+	size: number | null,
+	/**  Space on disk, where the filesystem reports it. */
+	allocated: number | null,
+	/**  What is inside, and for several entries the entries as well. */
+	files: number,
+	folders: number,
+	/**  Every folder has been walked to its end. */
+	complete: boolean,
+	/**  Folders that could not be read, which leave the size a lower bound. */
+	unreadable: number,
+	/**  A run that covers every folder here is in progress. */
+	running: boolean,
+	/**  There is a folder to walk. */
+	can_calculate: boolean,
+};
+
 export type FsStats = {
 	free_bytes: number,
 	available_bytes: number,
@@ -2020,6 +2045,11 @@ export type ModalDataKind = { type: "create_directory"; data: {
 	 *  a multi-selection the same way `size` is.
 	 */
 	allocated_size: number | null,
+	/**
+	 *  `Some` where there is a folder to look into; stands in for `size`
+	 *  and `allocated_size`.
+	 */
+	folder_size: FolderSizeSummary | null,
 	/**  Single-selection only, like the timestamps. */
 	hard_links: number | null,
 	inode: number | null,

@@ -13,7 +13,16 @@ function withSizes(
     if (bytes != null) {
       item.annotations = [
         ...item.annotations,
-        { recursive_size: { bytes, complete: true, unreadable: 0 } },
+        {
+          recursive_size: {
+            bytes,
+            apparent: bytes,
+            files: 0,
+            folders: 0,
+            complete: true,
+            unreadable: 0,
+          },
+        },
       ];
     }
   }

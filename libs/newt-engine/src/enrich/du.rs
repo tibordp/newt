@@ -9,8 +9,8 @@
 //! Streams running totals per sized entry (replace-by-key,
 //! `complete: false`, throttled by the sink) so directories visibly
 //! grow while the walk runs, flipping to `complete: true` per subtree;
-//! a subtree the walk could not list leaves the total a lower bound,
-//! which the annotation says.
+//! a directory the walk could not list, the entry itself included, leaves
+//! the total a lower bound, which the annotation says.
 //! No directory-total badge: the pane's selection totals include
 //! computed sizes, so select-all after a whole-listing run reads the
 //! directory total off the status bar. Cancellation is by drop, like
@@ -29,6 +29,7 @@
 //! is sized regardless.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use futures::StreamExt;
 
@@ -36,10 +37,10 @@ use super::{
     Annotation, EnrichScope, EnrichSink, Enricher, EnricherDescriptor, RegisteredEnricher,
 };
 use crate::vfs::walk::{self, Control, Entry, Failed, Resume, Visitor};
-use crate::vfs::{File, Vfs, VfsDescriptor, VfsRegistry};
+use crate::vfs::{Vfs, VfsDescriptor, VfsRegistry};
 use newt_common::Error;
+use newt_common::path::PathBuf;
 use newt_common::path::VfsPath;
-use newt_common::path::{Path, PathBuf};
 
 /// Directory walks (one per sized entry) running concurrently. Within a
 /// walk, listing is serial DFS.
@@ -86,18 +87,29 @@ impl Enricher for DuEnricher {
         let (vfs, dir) = registry.resolve(path)?;
         let listing = vfs.list_files(&dir, None).await?;
 
+        // A search result is walked where it really is.
+        let mut roots = Vec::new();
+        for f in &listing.files {
+            let wanted = match scope {
+                EnrichScope::AllEntries => true,
+                EnrichScope::Entries(keys) => keys.iter().any(|k| k == f.key()),
+            };
+            if f.name == ".." || !f.is_dir || f.is_symlink() || !wanted {
+                continue;
+            }
+            let root = match &f.source {
+                Some(source) => registry.resolve(source)?,
+                None => (vfs.clone(), dir.join(f.key())),
+            };
+            roots.push((f.key().to_string(), root));
+        }
+
         // Futures are built eagerly (they run nothing until polled);
         // in-future concurrency (no spawns) so dropping this future
         // cancels every walk.
-        let walks: Vec<_> = listing
-            .files
-            .iter()
-            .filter(|f| f.name != ".." && f.is_dir && !f.is_symlink())
-            .filter(|f| match scope {
-                EnrichScope::AllEntries => true,
-                EnrichScope::Entries(keys) => keys.iter().any(|k| k == f.key()),
-            })
-            .map(|f| walk_entry(vfs.as_ref(), f.key().to_string(), dir.join(&f.name), sink))
+        let walks: Vec<_> = roots
+            .into_iter()
+            .map(|(key, (vfs, root))| walk_entry(vfs, key, root, sink))
             .collect();
         futures::stream::iter(walks)
             .buffer_unordered(WALK_CONCURRENCY)
@@ -116,13 +128,15 @@ fn occupied(f: &crate::vfs::File) -> u64 {
 
 /// Size one directory entry: serial DFS summing file sizes, emitting a
 /// growing running total for the entry once per directory entered.
-async fn walk_entry(vfs: &dyn Vfs, key: String, root: PathBuf, sink: &EnrichSink) {
+async fn walk_entry(vfs: Arc<dyn Vfs>, key: String, root: PathBuf, sink: &EnrichSink) {
     let mut sizer = Sizer {
         key,
         sink,
         bytes: 0,
+        apparent: 0,
+        files: 0,
+        folders: 0,
         seen_links: HashSet::new(),
-        left: 0,
         unlisted: 0,
     };
     let options = walk::WalkOptions {
@@ -130,50 +144,63 @@ async fn walk_entry(vfs: &dyn Vfs, key: String, root: PathBuf, sink: &EnrichSink
         excludes: vec![PathBuf::from_wire_str("/proc")],
         ..Default::default()
     };
-    if let Err(e) = walk::walk(vfs, std::slice::from_ref(&root), &options, &mut sizer).await {
+    if let Err(e) = walk::walk(
+        vfs.as_ref(),
+        std::slice::from_ref(&root),
+        &options,
+        &mut sizer,
+    )
+    .await
+    {
         log::debug!("du walker: {} failed: {}", root, e);
+        sizer.unlisted = sizer.unlisted.max(1);
     }
-    // An entry we couldn't list at all stays unannotated — a final
-    // "0, complete" would read as an authoritative empty directory.
-    if sizer.left > u64::from(sizer.unlisted) {
-        sizer.sink.emit_entry(
-            sizer.key,
-            Annotation::RecursiveSize {
-                bytes: sizer.bytes,
-                complete: true,
-                unreadable: sizer.unlisted,
-            },
-        );
-    }
+    sizer.emit(true);
 }
 
 struct Sizer<'a> {
     key: String,
     sink: &'a EnrichSink,
     bytes: u64,
+    apparent: u64,
+    files: u64,
+    folders: u64,
     /// Hardlinked inodes already counted within this entry's walk.
     seen_links: HashSet<(u64, u64)>,
-    /// Directories left, and those among them whose listing failed.
-    left: u64,
+    /// Directories whose listing failed.
     unlisted: u32,
+}
+
+impl Sizer<'_> {
+    fn emit(&self, complete: bool) {
+        self.sink.emit_entry(
+            self.key.clone(),
+            Annotation::RecursiveSize {
+                bytes: self.bytes,
+                apparent: self.apparent,
+                files: self.files,
+                folders: self.folders,
+                complete,
+                unreadable: self.unlisted,
+            },
+        );
+    }
 }
 
 #[async_trait::async_trait]
 impl Visitor for Sizer<'_> {
     async fn entry(&mut self, entry: Entry<'_>) -> Result<Control, Error> {
         let file = entry.file;
-        if file.is_dir {
-            if !file.is_symlink() {
-                self.sink.emit_entry(
-                    self.key.clone(),
-                    Annotation::RecursiveSize {
-                        bytes: self.bytes,
-                        complete: false,
-                        unreadable: self.unlisted,
-                    },
-                );
-                self.sink.maybe_flush().await;
+        if file.is_dir && !file.is_symlink() {
+            if entry.depth > 0 {
+                self.folders += 1;
             }
+            self.emit(false);
+            self.sink.maybe_flush().await;
+            return Ok(Control::Descend);
+        }
+        self.files += 1;
+        if file.is_dir {
             return Ok(Control::Descend);
         }
         // Count each hardlinked inode once per sized entry.
@@ -184,12 +211,8 @@ impl Visitor for Sizer<'_> {
             return Ok(Control::Descend);
         }
         self.bytes += occupied(file);
+        self.apparent += file.size.unwrap_or(0);
         Ok(Control::Descend)
-    }
-
-    async fn leave(&mut self, _path: &Path, _file: &File) -> Result<(), Error> {
-        self.left += 1;
-        Ok(())
     }
 
     async fn failed(&mut self, what: Failed<'_>, _error: Error) -> Result<Resume, Error> {

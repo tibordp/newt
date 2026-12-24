@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use newt_common::path::{VfsId, VfsPath};
 use newt_engine::operation::{CopyOptions, OperationRequest};
 use newt_engine::vfs::{MountRequest, PathStyle};
@@ -6,6 +8,7 @@ use tauri::Manager;
 
 use crate::associations::Action;
 use crate::common::Error;
+use crate::main_window::folder_size::SizeScope;
 use crate::main_window::pane::{FilterMode, PARENT_KEY, Sorting};
 use crate::main_window::{MainWindowContext, PaneHandle};
 use crate::preferences::schema::BrowseFormat;
@@ -952,10 +955,7 @@ pub fn cmd_compute_size(ctx: MainWindowContext, pane_handle: PaneHandle) -> Resu
     let pane = ctx.panes().require(pane_handle)?;
     let keys = pane.effective_selection_keys();
     if !keys.is_empty() {
-        tauri::async_runtime::spawn(pane.run_manual_enrichment(
-            vec!["du".to_string()],
-            newt_engine::enrich::EnrichScope::Entries(keys),
-        ));
+        pane.calculate_sizes(SizeScope::Entries(Arc::new(keys.into_iter().collect())));
     }
     Ok(())
 }
@@ -963,11 +963,9 @@ pub fn cmd_compute_size(ctx: MainWindowContext, pane_handle: PaneHandle) -> Resu
 #[tauri::command]
 #[specta::specta]
 pub fn cmd_compute_all_sizes(ctx: MainWindowContext, pane_handle: PaneHandle) -> Result<(), Error> {
-    let pane = ctx.panes().require(pane_handle)?;
-    tauri::async_runtime::spawn(pane.run_manual_enrichment(
-        vec!["du".to_string()],
-        newt_engine::enrich::EnrichScope::AllEntries,
-    ));
+    ctx.panes()
+        .require(pane_handle)?
+        .calculate_sizes(SizeScope::Folder);
     Ok(())
 }
 

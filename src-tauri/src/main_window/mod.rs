@@ -1,6 +1,7 @@
 pub mod batch_rename;
 #[cfg(windows)]
 pub mod drives;
+pub mod folder_size;
 #[cfg(target_os = "macos")]
 pub mod menu;
 pub mod pane;
@@ -667,6 +668,9 @@ pub enum ModalDataKind {
         /// Bytes allocated on disk (`File::allocated_size`); summed across
         /// a multi-selection the same way `size` is.
         allocated_size: Option<u64>,
+        /// `Some` where there is a folder to look into; stands in for `size`
+        /// and `allocated_size`.
+        folder_size: Option<folder_size::FolderSize>,
         /// Single-selection only, like the timestamps.
         hard_links: Option<u64>,
         inode: Option<u64>,

@@ -41,6 +41,7 @@ const scene: Scene = {
         name: "app.env",
         size: 1_284,
         allocated_size: 4096,
+        folder_size: null,
         hard_links: 1,
         inode: 1_572_918,
         device_id: 2_049,
